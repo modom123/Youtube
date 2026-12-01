@@ -70,7 +70,7 @@ def test_fact_sheet_contains_trade_and_scoreboard():
     fs = build_fact_sheet(_snap(), "income", TRADE, BOARD, ["yield 5.5% ≥ 3.0%"], 1)
     txt = fs.as_text()
     assert "$59.62" in txt and "5.46%" in txt and "$3,000.00" in txt
-    assert "Scoreboard — Aggressive Growth Portfolio value" in txt
+    assert "Scoreboard — The Maverick Portfolio value" in txt
     assert "Pick number since launch: #1" in txt
 
 
@@ -212,3 +212,14 @@ def test_template_parses():
     from jinja2 import Environment
     src = (Path(__file__).resolve().parent.parent / "templates" / "iff.html").read_text()
     Environment().parse(src)
+
+
+def test_portfolio_names_and_aliases():
+    assert [s.short for s in config.PORTFOLIOS.values()] == \
+        ["PAYCHECK", "COMPOUNDER", "BUILDER", "MAVERICK"]
+    for alias, key in (("maverick", "aggressive"), ("The Paycheck Portfolio", "income"),
+                       ("Compounder", "growth_income"), ("builder", "growth"),
+                       ("aggressive", "aggressive")):
+        assert config.portfolio_key(alias) == key
+    with pytest.raises(KeyError):
+        config.portfolio_key("nope")

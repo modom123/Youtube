@@ -133,8 +133,9 @@ def description_footer(ticker: str, portfolio_name: str) -> str:
     return (
         f"\n\n—\n📈 Today's pick: {ticker} → {portfolio_name}\n"
         f"🗂 {config.CHANNEL_NAME}: {config.CHANNEL_TAGLINE}\n"
-        "Four $100,000 model portfolios launched Dec 1, 2026 — Income, Growth & Income, "
-        "Growth, and Aggressive Growth — tracked daily against the S&P 500 and the "
+        "Four $100,000 model portfolios launched Dec 1, 2026 — The Paycheck (income), "
+        "The Compounder (growth & income), The Builder (growth) and The Maverick "
+        "(aggressive growth) — tracked daily against the S&P 500 and the "
         "US Aggregate Bond index.\n\n"
         f"{config.DISCLAIMER_TEXT}\n"
     )

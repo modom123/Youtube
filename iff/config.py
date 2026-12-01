@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/config.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-01 09:10 UTC
+# Updated:  2026-12-01 10:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
 #           presenter character, and filesystem paths.
@@ -76,8 +76,8 @@ class PortfolioSpec:
 PORTFOLIOS: dict[str, PortfolioSpec] = {
     "income": PortfolioSpec(
         key="income",
-        name="Income Portfolio",
-        short="INCOME",
+        name="The Paycheck Portfolio",        # income
+        short="PAYCHECK",
         objective="Reliable monthly income with lower volatility.",
         target_return="6–9% / yr, paid monthly",
         target_low=0.06,
@@ -90,8 +90,8 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
     ),
     "growth_income": PortfolioSpec(
         key="growth_income",
-        name="Growth & Income Portfolio",
-        short="GROWTH & INCOME",
+        name="The Compounder Portfolio",      # growth & income
+        short="COMPOUNDER",
         objective="Dividend growers that compound — income today, growth tomorrow.",
         target_return="10–15% / yr",
         target_low=0.10,
@@ -104,8 +104,8 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
     ),
     "growth": PortfolioSpec(
         key="growth",
-        name="Growth Portfolio",
-        short="GROWTH",
+        name="The Builder Portfolio",         # growth
+        short="BUILDER",
         objective="Long-term capital appreciation from fast-growing businesses.",
         target_return="15%+ / yr",
         target_low=0.15,
@@ -119,8 +119,8 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
     ),
     "aggressive": PortfolioSpec(
         key="aggressive",
-        name="Aggressive Growth Portfolio",
-        short="AGGRESSIVE",
+        name="The Maverick Portfolio",        # aggressive growth
+        short="MAVERICK",
         objective=("High-conviction growth plus short sales, IPOs, defined-risk options, "
                    "currency pairs, high-yield bonds and special situations."),
         target_return="20%+ / yr",
@@ -154,7 +154,7 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
             "bond_position_max": 0.05,
             "bond_total_max": 0.30,
             # Commodities (front-month futures prices; long or short), margin up to 5:1.
-            # Futures: Aggressive Growth ONLY. Commodity ETFs: Growth + Aggressive Growth.
+            # Futures: Maverick ONLY. Commodity ETFs: Builder + Maverick.
             "commodity_max_leverage": 5.0,
             "commodity_margin_max": 0.03,    # margin per commodity, of NAV
             "commodity_position_max": 0.15,  # notional per commodity, of NAV
@@ -164,6 +164,21 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         },
     ),
 }
+
+# Friendly names accepted anywhere a portfolio key is (CLI -p, queue file).
+PORTFOLIO_ALIASES = {"paycheck": "income", "compounder": "growth_income",
+                     "builder": "growth", "maverick": "aggressive"}
+
+
+def portfolio_key(name: str) -> str:
+    """Resolve a portfolio key or friendly name ('maverick' → 'aggressive')."""
+    k = (name or "").strip().lower().replace("the ", "").replace(" portfolio", "")
+    k = PORTFOLIO_ALIASES.get(k, k)
+    if k not in PORTFOLIOS:
+        raise KeyError(f"Unknown portfolio {name!r}. Use one of: "
+                       f"{', '.join(list(PORTFOLIO_ALIASES) + list(PORTFOLIOS))}")
+    return k
+
 
 BENCHMARKS = {
     "SPY": {"name": "S&P 500 (SPY)", "color": "#9AA5B1"},
@@ -278,7 +293,7 @@ DISCLAIMER_TEXT = (
     "Model portfolio results are hypothetical, do not reflect actual trading "
     "costs or taxes, and past performance does not guarantee future results. "
     "Short sales, leverage (forex and commodities), options, IPOs and high-yield bonds in "
-    "the Aggressive Growth model portfolio carry high risk, including losses greater than "
+    "the Maverick (aggressive growth) model portfolio carry high risk, including losses greater than "
     "the amount invested; they are shown to teach how these instruments work, not as a "
     "suggestion to use them. "
     "All investing involves risk, including loss of principal. Market data via "

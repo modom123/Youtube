@@ -39,6 +39,10 @@ class Fit:
         return not self.blockers
 
 
+def _names_where(flag: str) -> str:
+    return " and ".join(s.name for s in config.PORTFOLIOS.values() if getattr(s, flag))
+
+
 def _pct(x: Optional[float]) -> str:
     return "n/a" if x is None else f"{x * 100:.1f}%"
 
@@ -57,7 +61,8 @@ def score_fit(snap: Snapshot) -> list[Fit]:
             fits.append(f)
             continue
         if is_commodity_fund(snap) and not spec.allow_commodity_funds:
-            f.blockers.append("commodity funds are Growth / Aggressive Growth only")
+            f.blockers.append("commodity funds are allowed only in " + _names_where(
+                "allow_commodity_funds"))
             fits.append(f)
             continue
         r = spec.fit_rules
@@ -103,7 +108,7 @@ def score_fit(snap: Snapshot) -> list[Fit]:
         elif key == "aggressive":
             if at in ("option", "forex", "bond", "commodity"):
                 f.score += 100
-                f.reasons.append(f"{at} positions live only in Aggressive Growth")
+                f.reasons.append(f"{at} positions live only in {spec.name}")
             else:
                 if g is not None and g >= r["min_growth"]:
                     f.score += 35 + min(25, (g - r["min_growth"]) * 80)
@@ -193,7 +198,8 @@ def check_trade(ledger: "Ledger", key: str, *, asset_type: str, cost: float, sec
 
     if sector and "commodit" in sector.lower() and asset_type in ("etf", "stock") and \
             not spec.allow_commodity_funds:
-        raise RuleViolation("Commodity funds are allowed only in Growth and Aggressive Growth")
+        raise RuleViolation("Commodity funds are allowed only in " +
+                            _names_where("allow_commodity_funds"))
 
     if asset_type in ("forex", "commodity"):
         pre = "forex" if asset_type == "forex" else "commodity"

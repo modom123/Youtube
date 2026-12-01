@@ -325,7 +325,7 @@ def get_cash_yield() -> float:
         return 0.0
 
 
-# ── Instruments: options & forex (Aggressive Growth portfolio) ───────────────
+# ── Instruments: options, forex, commodities (Maverick portfolio) ────────────
 _OCC_RE = re.compile(r"^([A-Z]{1,6})(\d{6})([CP])(\d{8})$")
 _HUMAN_OPT_RE = re.compile(
     r"^([A-Za-z.]{1,6})\s+(\d{4}-\d{2}-\d{2})\s+([CPcp]|call|put|CALL|PUT)\s+(\d+(?:\.\d+)?)$")
@@ -566,6 +566,6 @@ def asset_type_of(snap: Snapshot) -> str:
 
 
 def is_commodity_fund(snap: Snapshot) -> bool:
-    """Commodity ETFs/funds (GLD, USO, DBC…) — Aggressive Growth only."""
+    """Commodity ETFs/funds (GLD, USO, DBC…) — Builder and Maverick only."""
     text = f"{snap.category} {snap.sector}".lower()
     return asset_type_of(snap) == "etf" and "commodit" in text

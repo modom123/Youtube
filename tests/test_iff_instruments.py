@@ -327,7 +327,7 @@ def test_hub_template_parses():
     Environment().parse(src)
 
 
-# ── Commodities (Aggressive Growth only; commodity ETFs also in Growth) ─────
+# ── Commodities (Maverick only; commodity ETFs also in Builder) ───────────
 def test_commodity_gold_long_5x_and_crude_short(led):
     r = led.buy("aggressive", symbol="GC=F", name="Gold", asset_type="commodity", price=3600.0,
                 amount=3000, leverage=5, trade_date=INCEPTION)

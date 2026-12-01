@@ -372,8 +372,11 @@ def pop_queue(path: Path | None = None) -> Optional[tuple[str, Optional[str]]]:
         with open(done, "a") as f:
             f.write(f"{config.stamp()}  {s}\n")
         pk = pk.strip() or None
-        if pk and pk not in config.PORTFOLIOS:
-            raise PipelineError(f"Unknown portfolio {pk!r} in queue line: {s}")
+        if pk:
+            try:
+                pk = config.portfolio_key(pk)
+            except KeyError as e:
+                raise PipelineError(f"Unknown portfolio {pk!r} in queue line: {s}") from e
         return q.strip(), pk
     return None
 

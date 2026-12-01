@@ -370,7 +370,7 @@ $('mGo').onclick = () => {
     history_1y: [], history_5y: [], dividends_by_year: {}, news: [], decisions: [], best_fit: kind === 'bond' ? 'aggressive' : null,
     facts: [{label: 'Entry', value: 'Manual — ' + (kind === 'bond' ? `${price} % of par, ${manual.coupon}% coupon, matures ${manual.maturity}` : `offer price ${money(price)}`)}],
     fits: OV.portfolios.map(p => ({key: p.key, name: p.name, color: p.color, score: 0, reasons: [], suggested_amount: 0, held: false,
-      eligible: kind === 'bond' ? p.allowed_assets.includes('bond') : true, blockers: kind === 'bond' && !p.allowed_assets.includes('bond') ? ['bonds are Aggressive Growth only'] : []}))};
+      eligible: kind === 'bond' ? p.allowed_assets.includes('bond') : true, blockers: kind === 'bond' && !p.allowed_assets.includes('bond') ? ['bonds are allowed only in ' + (OV.portfolios.find(x => x.allowed_assets.includes('bond')) || {}).name] : []}))};
   renderResearch(kind === 'bond' ? 'aggressive' : undefined);
   if (kind === 'stock' && $('tIpo')) $('tIpo').checked = true;
 };

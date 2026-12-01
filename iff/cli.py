@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/cli.py
 # Created:  2026-12-01 05:35 UTC
-# Updated:  2026-12-01 08:40 UTC
+# Updated:  2026-12-01 10:35 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Command line: init, pick, mark (auto-update), scoreboard, holdings,
 #           trades, sell, weekly, queue, export.
@@ -19,12 +19,25 @@ from iff import config
 from iff.facts import money, pct
 
 console = Console()
-PORTFOLIO_CHOICE = click.Choice(list(config.PORTFOLIOS))
+class _PortfolioType(click.ParamType):
+    """Accepts keys (aggressive) or names (maverick, paycheck, compounder, builder)."""
+    name = "portfolio"
+
+    def convert(self, value, param, ctx):
+        try:
+            return config.portfolio_key(value)
+        except KeyError as e:
+            self.fail(str(e).strip("'\""), param, ctx)
+
+
+PORTFOLIO_CHOICE = _PortfolioType()
 
 
 def _ledger():
     from iff.ledger import Ledger
-    return Ledger()
+    led = Ledger()
+    led.init_portfolios()          # idempotent: creates the four portfolios on first use
+    return led
 
 
 @click.group()
@@ -48,7 +61,7 @@ def init():
 @click.option("--short", "--short-fx", "short", is_flag=True,
               help="Short sale (stocks/ETFs) or short the base currency (forex)")
 @click.option("--leverage", type=float, default=1.0, show_default=True,
-              help="Forex leverage (Aggressive: up to 10)")
+              help="Forex/commodity leverage (Maverick: up to 10 FX, 5 commodities)")
 @click.option("--ipo", is_flag=True, help="Tag as an IPO")
 @click.option("--offer-price", type=float, help="IPO not trading yet: book at this offer price")
 @click.option("--name", "manual_name", default="", help="Name for --offer-price entries")
@@ -72,9 +85,10 @@ def pick(query, portfolio, amount, short, leverage, ipo, offer_price, manual_nam
       python -m iff pick O
       python -m iff pick "Realty Income"
       python -m iff pick MSFT -p growth_income
-      python -m iff pick "AAPL 2027-06-18 C 250"        # long call (Aggressive)
-      python -m iff pick AUD/JPY --leverage 10           # forex cross, 10:1 (Aggressive)
-      python -m iff pick TSLA --short -p aggressive      # short sale
+      python -m iff pick "AAPL 2027-06-18 C 250"        # long call (Maverick)
+      python -m iff pick AUD/JPY --leverage 10           # forex cross, 10:1 (Maverick)
+      python -m iff pick gold --leverage 5               # commodity (Maverick)
+      python -m iff pick TSLA --short -p maverick        # short sale
       python -m iff pick NEWCO --ipo --offer-price 18 --name "NewCo Inc"
       python -m iff pick KD --special --thesis "Spin-off discount"
     """
@@ -278,8 +292,8 @@ def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, convictio
     """Book a trade without making an episode (logged as a decision).
 
     \b
-      python -m iff buy AUD/JPY --units 3000 -p aggressive --thesis "..."
-      python -m iff buy AUD/JPY --amount 3000 --leverage 10 -p aggressive --thesis "..."
+      python -m iff buy AUD/JPY --units 3000 -p maverick --thesis "..."
+      python -m iff buy AUD/JPY --amount 3000 --leverage 10 -p maverick --thesis "..."
     """
     hub, actor = _admin_hub()
     q = " ".join(query)
@@ -303,7 +317,7 @@ def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, convictio
 
 @cli.command()
 @click.argument("symbol")
-@click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, default="aggressive", show_default=True)
+@click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, default="maverick", show_default=True)
 @click.option("--name", required=True, help='e.g. "Acme Corp 8.5% 2031"')
 @click.option("--price", type=float, required=True, help="Price as % of par, e.g. 96.5")
 @click.option("--coupon", type=float, required=True, help="Annual coupon, e.g. 8.5 (percent)")
