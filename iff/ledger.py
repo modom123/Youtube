@@ -38,7 +38,7 @@ import sqlite3
 from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
@@ -228,7 +228,7 @@ def _floor(x: float, digits: int) -> float:
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _iso(d: date | datetime | str) -> str:
@@ -329,7 +329,7 @@ class Ledger:
             raise LedgerError("Rate must be a decimal, e.g. 0.036 for 3.6%")
         with self._conn() as c:
             c.execute("INSERT OR REPLACE INTO fx_rates VALUES (?,?,?,?)",
-                      (ccy, rate, datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                      (ccy, rate, datetime.now(UTC).isoformat(timespec="seconds"),
                        source))
 
     def carry_rate(self, base: str, quote: str) -> float | None:
@@ -558,7 +558,7 @@ class Ledger:
         if dry_run:
             return TradeResult(-1, key, symbol, quantity, price, cost, bool(existing), cash_delta)
         td = _iso(trade_date or _today())
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         side = "short" if is_short_equity else "buy"
         with self._conn() as c:
             if existing:
@@ -631,7 +631,7 @@ class Ledger:
         if dry_run:
             return res
         td = _iso(trade_date or _today())
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._conn() as c:
             if closed:
                 c.execute("UPDATE positions SET status='closed', closed_at=?, quantity=0, "
@@ -659,7 +659,7 @@ class Ledger:
             raise LedgerError("Price must be positive")
         with self._conn() as c:
             c.execute("UPDATE positions SET last_price=?, last_priced_at=?, price_source=? "
-                      "WHERE id=?", (price, datetime.now(timezone.utc).isoformat(), source,
+                      "WHERE id=?", (price, datetime.now(UTC).isoformat(), source,
                                      pos["id"]))
 
     # ── Auto-update ──────────────────────────────────────────────────────────
@@ -723,7 +723,7 @@ class Ledger:
                 if b != "USD" and q != "USD":
                     want.add(f"{b}USD=X")
         prices = self.feed.last_prices(sorted(want)) if want else {}
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._conn() as c:
             for p in positions:
                 px = prices.get(p["symbol"])
@@ -1013,7 +1013,7 @@ class Ledger:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / config.stamped("ledger_snapshot", "json")
         data = {
-            "_generated": datetime.now(timezone.utc).isoformat(),
+            "_generated": datetime.now(UTC).isoformat(),
             "scoreboard": self.scoreboard(),
             "holdings": {k: self.holdings(k) for k in config.PORTFOLIOS},
             "trades": self.trades(limit=10_000),

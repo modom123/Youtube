@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 # ── Channel ───────────────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ CLAUDE_EFFORT = os.getenv("IFF_CLAUDE_EFFORT", "high")
 
 def stamp(dt: datetime | None = None) -> str:
     """Timestamp used in every output filename: YYYY-MM-DD_HHMM (UTC)."""
-    dt = dt or datetime.now(timezone.utc)
+    dt = dt or datetime.now(UTC)
     return dt.strftime("%Y-%m-%d_%H%M")
 
 

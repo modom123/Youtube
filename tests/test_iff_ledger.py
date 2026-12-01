@@ -5,7 +5,7 @@
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Offline tests for the ledger, auto-update (mark), rules & sizing.
 # ──────────────────────────────────────────────────────────────────────────────
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -17,7 +17,7 @@ INCEPTION = config.INCEPTION_DATE
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 class FakeFeed:

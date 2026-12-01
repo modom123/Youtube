@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 from iff import config
@@ -180,7 +181,7 @@ def check_trade(ledger: Ledger, key: str, *, asset_type: str, cost: float, secto
                 tag: str, existing: dict | None, option: dict | None,
                 direction: int, leverage: float = 1.0) -> None:
     """cost = USD exposure for equities/options/bonds, MARGIN for forex."""
-    from datetime import date, datetime, timezone
+    from datetime import date, datetime
 
     from iff.ledger import exposure
     spec = config.PORTFOLIOS[key]
@@ -243,7 +244,7 @@ def check_trade(ledger: Ledger, key: str, *, asset_type: str, cost: float, secto
     if asset_type == "option":
         if not option or option.get("option_type") not in ("call", "put"):
             raise RuleViolation("Only LONG calls or puts are allowed")
-        dte = (date.fromisoformat(option["expiry"]) - datetime.now(timezone.utc).date()).days
+        dte = (date.fromisoformat(option["expiry"]) - datetime.now(UTC).date()).days
         if dte < lim.get("option_min_days", 21):
             raise RuleViolation(f"Option expires in {dte} days; minimum is "
                                 f"{lim.get('option_min_days', 21)}")

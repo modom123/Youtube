@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from iff import charts, compliance, config, rules, slides, video
@@ -91,7 +91,7 @@ def run_pick(query: str, *, portfolio: str | None = None, amount: float | None =
          f"{'; '.join(chosen.reasons) or 'manual'})")
 
     trade_info = None
-    today_iso = datetime.now(timezone.utc).date().isoformat()
+    today_iso = datetime.now(UTC).date().isoformat()
     if decision is not None:
         trade = False
         if decision.get("action") in ("buy", "add", "short") and decision.get("amount"):
@@ -149,7 +149,7 @@ def run_pick(query: str, *, portfolio: str | None = None, amount: float | None =
                                   ("; ".join(chosen.reasons) or "manual portfolio choice")),
                 quantity=res.quantity, price=res.price, amount=res.amount,
                 trade_id=led.last_trade_id(), author_name="Studio (daily pick)",
-                author_email="", created_at=datetime.now(timezone.utc).isoformat(
+                author_email="", created_at=datetime.now(UTC).isoformat(
                     timespec="seconds"))
             trade_info["decision_id"] = did
             trade_info["reasons"] = auto_reasons
@@ -177,7 +177,7 @@ def run_pick(query: str, *, portfolio: str | None = None, amount: float | None =
             fs.add("Manager's stop / exit level", money(decision["stop_price"]))
         if decision.get("horizon"):
             fs.add("Manager's time horizon", decision["horizon"])
-    today = datetime.now(timezone.utc).strftime("%A, %B %d, %Y")
+    today = datetime.now(UTC).strftime("%A, %B %d, %Y")
 
     _say("writing script…")
     script, writer = write_script(fs, snap.summary, today, trade_info, board, force_template)
@@ -199,7 +199,7 @@ def run_pick(query: str, *, portfolio: str | None = None, amount: float | None =
     work.mkdir(parents=True, exist_ok=True)
     base = f"{_safe(snap.ticker)}"
     manifest: dict = {
-        "_generated": datetime.now(timezone.utc).isoformat(),
+        "_generated": datetime.now(UTC).isoformat(),
         "query": query, "ticker": snap.ticker, "name": snap.name, "asset_type": at,
         "portfolio": key, "fit": {"score": chosen.score, "reasons": chosen.reasons},
         "trade": trade_info, "writer": writer, "compliance": report.summary(),
@@ -295,7 +295,7 @@ def _render(snap, at, spec, key, script: VideoScript, board, led: Ledger, trade_
     hero = {"cold_open": f"{snap.name}", "bull_bear": "Bull vs. Bear",
             "close": "Plant it today. Harvest it tomorrow."}
     price_txt = f"{money(snap.price, 2 if snap.price >= 1 else 4)} · {snap.as_of[:10]}"
-    episode = f"Pick #{led.pick_count()} · {datetime.now(timezone.utc):%b %d, %Y}"
+    episode = f"Pick #{led.pick_count()} · {datetime.now(UTC):%b %d, %Y}"
 
     use_heygen = presenter.heygen_enabled()
     _say(f"recording narration ({'HeyGen avatar' if use_heygen else 'voice: ' + config.PRESENTER['voice']})…")
@@ -455,7 +455,7 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
         spec = config.PORTFOLIOS.get(seg.key)
         return slides.long_slide(
             png, heading=seg.heading, ticker="WEEKLY", name="Portfolio Review",
-            price=datetime.now(timezone.utc).strftime("%b %d, %Y"),
+            price=datetime.now(UTC).strftime("%b %d, %Y"),
             portfolio_short=spec.short if spec else "ALL PORTFOLIOS",
             portfolio_color=spec.color if spec else config.BRAND["gold"],
             bullets=by_key[seg.key].on_screen[:reveal],
@@ -465,7 +465,7 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
     srt = job / config.stamped("WEEKLY_review", "srt")
     info = video.render_long(audio, slide_fn, {s.key: len(s.on_screen) for s in segs}, work,
                              mp4, srt)
-    title = f"Weekly Scoreboard: 4 Portfolios vs the S&P 500 | {datetime.now(timezone.utc):%b %d, %Y}"
+    title = f"Weekly Scoreboard: 4 Portfolios vs the S&P 500 | {datetime.now(UTC):%b %d, %Y}"
     desc = (compliance.description_header() +
             "Weekly review of all four Investing For Your Future model portfolios.\n\nCHAPTERS\n"
             + video.chapters_text(info["chapters"]) +

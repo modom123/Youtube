@@ -18,7 +18,7 @@ import logging
 import math
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pandas as pd
 
@@ -207,7 +207,7 @@ def get_snapshot(query: str) -> Snapshot:
     as_of = close.index[-1].to_pydatetime()
     rmt = info.get("regularMarketTime")
     if isinstance(rmt, (int, float)) and rmt > 0:
-        as_of = datetime.fromtimestamp(rmt, tz=timezone.utc)
+        as_of = datetime.fromtimestamp(rmt, tz=UTC)
     now = close.index[-1]
 
     divs = t.dividends if hasattr(t, "dividends") else pd.Series(dtype=float)
@@ -398,7 +398,7 @@ def get_option_snapshot(contract: str) -> Snapshot:
         raise MarketDataError(f"No usable price for {inst['symbol']}")
     k = inst["strike"]
     breakeven = k + premium if inst["option_type"] == "call" else k - premium
-    dte = (date.fromisoformat(inst["expiry"]) - datetime.now(timezone.utc).date()).days
+    dte = (date.fromisoformat(inst["expiry"]) - datetime.now(UTC).date()).days
     snap = Snapshot.from_dict(und_snap.to_dict())
     snap.ticker = inst["symbol"]
     snap.name = (f"{und_snap.name} {inst['expiry']} ${k:g} "
@@ -532,7 +532,7 @@ def manual_snapshot(symbol: str, name: str, price: float, kind: str = "stock",
         extra.update(coupon=c, maturity=maturity, current_yield=c / (float(price) / 100))
         sector = sector or "High-yield credit"
     return Snapshot(ticker=symbol.upper().strip(), name=name or symbol.upper(), quote_type=qt,
-                    as_of=datetime.now(timezone.utc).isoformat(), price=round(float(price), 4),
+                    as_of=datetime.now(UTC).isoformat(), price=round(float(price), 4),
                     sector=sector, summary=summary, source="Manual entry", extra=extra)
 
 

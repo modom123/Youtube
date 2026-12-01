@@ -7,7 +7,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 import sys
 import types
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -148,7 +148,7 @@ def test_failure_logged_and_stale_run_not_retried(ap, monkeypatch):
     with ap.ledger._conn() as c:
         c.execute("INSERT INTO daily_runs VALUES (?,?,?,?,?)",
                   (day.isoformat(), "running",
-                   (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(), None, None))
+                   (datetime.now(UTC) - timedelta(hours=4)).isoformat(), None, None))
     assert ap.run_daily(day)["status"] == "already-ran"
     assert ap.run_row(day)["status"] == "failed"
 
