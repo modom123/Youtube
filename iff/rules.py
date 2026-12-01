@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from iff import config
 from iff.market_data import Snapshot, asset_type_of, is_commodity_fund
@@ -43,7 +43,7 @@ def _names_where(flag: str) -> str:
     return " and ".join(s.name for s in config.PORTFOLIOS.values() if getattr(s, flag))
 
 
-def _pct(x: Optional[float]) -> str:
+def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{x * 100:.1f}%"
 
 
@@ -133,7 +133,7 @@ def best_portfolio(snap: Snapshot) -> Fit:
 
 
 # ── Sizing ────────────────────────────────────────────────────────────────────
-def size_position(ledger: "Ledger", key: str, snap: Snapshot, tag: str = "core",
+def size_position(ledger: Ledger, key: str, snap: Snapshot, tag: str = "core",
                   direction: int = 1, leverage: float = 1.0) -> float:
     """Dollar amount for a new pick or add-on (FX: the margin), within cash and caps."""
     from iff.ledger import exposure
@@ -176,11 +176,11 @@ def size_position(ledger: "Ledger", key: str, snap: Snapshot, tag: str = "core",
 
 
 # ── Hard limits ───────────────────────────────────────────────────────────────
-def check_trade(ledger: "Ledger", key: str, *, asset_type: str, cost: float, sector: str,
-                tag: str, existing: Optional[dict], option: Optional[dict],
+def check_trade(ledger: Ledger, key: str, *, asset_type: str, cost: float, sector: str,
+                tag: str, existing: dict | None, option: dict | None,
                 direction: int, leverage: float = 1.0) -> None:
     """cost = USD exposure for equities/options/bonds, MARGIN for forex."""
-    from datetime import date
+    from datetime import date, datetime, timezone
 
     from iff.ledger import exposure
     spec = config.PORTFOLIOS[key]
@@ -243,7 +243,7 @@ def check_trade(ledger: "Ledger", key: str, *, asset_type: str, cost: float, sec
     if asset_type == "option":
         if not option or option.get("option_type") not in ("call", "put"):
             raise RuleViolation("Only LONG calls or puts are allowed")
-        dte = (date.fromisoformat(option["expiry"]) - date.today()).days
+        dte = (date.fromisoformat(option["expiry"]) - datetime.now(timezone.utc).date()).days
         if dte < lim.get("option_min_days", 21):
             raise RuleViolation(f"Option expires in {dte} days; minimum is "
                                 f"{lim.get('option_min_days', 21)}")

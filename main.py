@@ -239,7 +239,7 @@ def setup():
 
 
 # Investing For Your Future channel engine: python main.py iff <command>
-from iff.cli import cli as _iff_cli  # noqa: E402
+from iff.cli import cli as _iff_cli
 
 cli.add_command(_iff_cli, name="iff")
 

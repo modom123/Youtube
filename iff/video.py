@@ -14,9 +14,9 @@ import re
 import shutil
 import subprocess
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Optional
 
 from iff import presenter
 
@@ -36,7 +36,7 @@ def ffmpeg_bin() -> str:
 
 def _run(args: list[str]) -> None:
     res = subprocess.run([ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y", *args],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {res.stderr[-1500:]}")
 
@@ -63,7 +63,7 @@ def concat_wavs(parts: list[Path], dst: Path, gap: float = GAP_SECONDS) -> float
 
 
 def _srt_time(t: float) -> str:
-    ms = int(round(t * 1000))
+    ms = round(t * 1000)
     h, ms = divmod(ms, 3_600_000)
     m, ms = divmod(ms, 60_000)
     s, ms = divmod(ms, 1000)
@@ -114,7 +114,7 @@ class SegmentAudio:
     wav: Path
     duration: float
     cues: list[tuple[float, float, str]] = field(default_factory=list)
-    avatar_clip: Optional[Path] = None
+    avatar_clip: Path | None = None
 
 
 def narrate(key: str, heading: str, text: str, work: Path, use_heygen: bool = False,
@@ -135,7 +135,7 @@ def narrate(key: str, heading: str, text: str, work: Path, use_heygen: bool = Fa
     return SegmentAudio(key, heading, wav, dur, cues, clip)
 
 
-def _music_bed() -> Optional[Path]:
+def _music_bed() -> Path | None:
     p = os.getenv("IFF_MUSIC_BED", "")
     return Path(p) if p and Path(p).exists() else None
 

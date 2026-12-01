@@ -18,7 +18,7 @@ from iff.ledger import Ledger, LedgerError, position_value
 from iff.market_data import Snapshot, manual_snapshot
 
 INCEPTION = config.INCEPTION_DATE
-D = lambda n: INCEPTION + timedelta(days=n)  # noqa: E731
+D = lambda n: INCEPTION + timedelta(days=n)
 
 
 class FakeFeed:

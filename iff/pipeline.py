@@ -15,9 +15,9 @@ import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
-from iff import charts, compliance, config, market_data as md, rules, slides, video
+from iff import charts, compliance, config, rules, slides, video
+from iff import market_data as md
 from iff.facts import build_fact_sheet, money, pct
 from iff.ledger import Ledger
 from iff.scriptwriter import VideoScript, full_narration, word_count, write_script
@@ -56,14 +56,14 @@ def _check_script(script: VideoScript, fs) -> compliance.ComplianceReport:
     return compliance.check_text(text, fs.values(), allowed_extra, require_disclaimer=True)
 
 
-def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[float] = None,
+def run_pick(query: str, *, portfolio: str | None = None, amount: float | None = None,
              direction: int = 1, tag: str = "core", thesis: str = "", trade: bool = True,
              render: bool = True, make_shorts: bool = True, publish: bool = False,
-             privacy: str = "private", publish_at: Optional[str] = None,
+             privacy: str = "private", publish_at: str | None = None,
              force_template: bool = False, allow_unverified: bool = False,
-             ledger: Optional[Ledger] = None, out_root: Optional[Path] = None,
-             decision: Optional[dict] = None, manager: Optional[dict] = None,
-             snapshot: Optional[md.Snapshot] = None, leverage: float = 1.0) -> dict:
+             ledger: Ledger | None = None, out_root: Path | None = None,
+             decision: dict | None = None, manager: dict | None = None,
+             snapshot: md.Snapshot | None = None, leverage: float = 1.0) -> dict:
     """Produce one episode. With `decision` (an Investment Hub decision row), the trade is
     already booked: the episode presents that decision and credits the manager."""
     ts = config.stamp()
@@ -250,7 +250,7 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
     return manifest
 
 
-def _apply_reasons(script: VideoScript, reasons: Optional[list]) -> None:
+def _apply_reasons(script: VideoScript, reasons: list | None) -> None:
     """Show the three reasons on screen during 'The Decision'."""
     if not reasons:
         return
@@ -353,7 +353,7 @@ def _render(snap, at, spec, key, script: VideoScript, board, led: Ledger, trade_
 
 
 def _publish(manifest: dict, script: VideoScript, desc: str, privacy: str,
-             publish_at: Optional[str]) -> dict:
+             publish_at: str | None) -> dict:
     from publishers.youtube_publisher import upload_video
     flags = compliance.youtube_flags()
     res = {}
@@ -376,7 +376,7 @@ def _publish(manifest: dict, script: VideoScript, desc: str, privacy: str,
 
 
 # ── Queue: one pick per day from a text file ─────────────────────────────────
-def pop_queue(path: Path | None = None) -> Optional[tuple[str, Optional[str]]]:
+def pop_queue(path: Path | None = None) -> tuple[str, str | None] | None:
     """Next queued pick. Line format: `QUERY` or `QUERY | portfolio_key`."""
     path = Path(path or config.QUEUE_FILE)
     if not path.exists():
@@ -404,7 +404,7 @@ def pop_queue(path: Path | None = None) -> Optional[tuple[str, Optional[str]]]:
 
 # ── Weekly review episode ─────────────────────────────────────────────────────
 def run_weekly(*, publish: bool = False, privacy: str = "private",
-               ledger: Optional[Ledger] = None, out_root: Optional[Path] = None) -> dict:
+               ledger: Ledger | None = None, out_root: Path | None = None) -> dict:
     """Scoreboard + holdings review across all portfolios (no trade)."""
     from iff.scriptwriter import Segment
     led = ledger or Ledger()

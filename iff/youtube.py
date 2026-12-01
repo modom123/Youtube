@@ -21,7 +21,6 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 from iff import compliance, config
 
@@ -36,7 +35,7 @@ def _norm(handle: str) -> str:
     return (handle or "").strip().lower().lstrip("@")
 
 
-def find_account() -> Optional[dict]:
+def find_account() -> dict | None:
     """The connected dashboard account for our channel handle (or None)."""
     try:
         import database as db
@@ -62,6 +61,7 @@ def service():
             "go to Accounts → Connect YouTube and sign in with the channel's Google account.")
     import google.oauth2.credentials
     import googleapiclient.discovery
+
     import config as app_config
     creds = google.oauth2.credentials.Credentials(
         token=acct.get("access_token"), refresh_token=acct.get("refresh_token"),
@@ -102,7 +102,7 @@ def status() -> dict:
     return out
 
 
-def _rfc3339(dt: datetime | None) -> Optional[str]:
+def _rfc3339(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
 
 

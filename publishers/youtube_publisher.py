@@ -85,8 +85,8 @@ def upload_video(
     is_short: bool = False,
     category_id: str = "22",  # People & Blogs
     notify_subscribers: bool = False,
-    contains_synthetic_media: Optional[bool] = None,
-    publish_at: Optional[str] = None,
+    contains_synthetic_media: bool | None = None,
+    publish_at: str | None = None,
     service=None,
 ) -> dict:
     """Upload a video to YouTube. Returns the video metadata dict.

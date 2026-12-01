@@ -9,13 +9,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 from iff import config
 from iff.market_data import Snapshot, asset_type_of
 
 
-def money(x: Optional[float], digits: int = 2) -> str:
+def money(x: float | None, digits: int = 2) -> str:
     if x is None:
         return "n/a"
     ax = abs(x)
@@ -29,7 +28,7 @@ def money(x: Optional[float], digits: int = 2) -> str:
     return f"{sign}${ax:,.{digits}f}"
 
 
-def pct(x: Optional[float], digits: int = 1, signed: bool = False) -> str:
+def pct(x: float | None, digits: int = 1, signed: bool = False) -> str:
     if x is None:
         return "n/a"
     if abs(x) < 0.5 * 10 ** -(digits + 2):
@@ -37,7 +36,7 @@ def pct(x: Optional[float], digits: int = 1, signed: bool = False) -> str:
     return f"{x * 100:+.{digits}f}%" if signed else f"{x * 100:.{digits}f}%"
 
 
-def num(x: Optional[float], digits: int = 1) -> str:
+def num(x: float | None, digits: int = 1) -> str:
     return "n/a" if x is None else f"{x:,.{digits}f}"
 
 

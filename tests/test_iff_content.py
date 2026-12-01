@@ -14,18 +14,23 @@ import pytest
 from iff import compliance, config
 from iff.facts import build_fact_sheet, pct
 from iff.market_data import MarketDataError, Snapshot, occ_symbol, parse_instrument
-from iff.scriptwriter import (VideoScript, full_narration, short_name, split_sentences,
-                              write_template)
+from iff.scriptwriter import (
+    VideoScript,
+    full_narration,
+    short_name,
+    split_sentences,
+    write_template,
+)
 from iff.video import _srt_time, fallback_cues, write_srt
 
 
 def _snap(**kw):
-    base = dict(ticker="O", name="Realty Income Corporation", quote_type="EQUITY",
-                as_of="2026-11-30T21:00:00+00:00", price=59.62, sector="Real Estate",
-                dividend_yield=0.0546, annual_dividend=3.255, pay_frequency="monthly",
-                beta=0.65, return_1y=0.10, max_drawdown_5y=-0.38, trailing_pe=40.8,
-                summary="Realty Income is a real estate investment trust. It operates in all "
-                        "50 U.S. states and the U.K. It has paid dividends monthly for decades.")
+    base = {"ticker": "O", "name": "Realty Income Corporation", "quote_type": "EQUITY",
+            "as_of": "2026-11-30T21:00:00+00:00", "price": 59.62, "sector": "Real Estate",
+            "dividend_yield": 0.0546, "annual_dividend": 3.255, "pay_frequency": "monthly",
+            "beta": 0.65, "return_1y": 0.10, "max_drawdown_5y": -0.38, "trailing_pe": 40.8,
+            "summary": ("Realty Income is a real estate investment trust. It operates in all "
+                        "50 U.S. states and the U.K. It has paid dividends monthly for decades.")}
     base.update(kw)
     return Snapshot(**base)
 

@@ -95,13 +95,14 @@ async def _edge_tts(text: str, mp3: Path, voice: str, rate: str) -> list[tuple[f
     comm = edge_tts.Communicate(text, voice, rate=rate, boundary="SentenceBoundary",
                                 **_net_kwargs())
     cues: list[tuple[float, float, str]] = []
-    with open(mp3, "wb") as f:
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] in ("SentenceBoundary", "WordBoundary"):
-                start = chunk["offset"] / 1e7
-                cues.append((start, start + chunk["duration"] / 1e7, chunk["text"]))
+    audio = bytearray()
+    async for chunk in comm.stream():
+        if chunk["type"] == "audio":
+            audio.extend(chunk["data"])
+        elif chunk["type"] in ("SentenceBoundary", "WordBoundary"):
+            start = chunk["offset"] / 1e7
+            cues.append((start, start + chunk["duration"] / 1e7, chunk["text"]))
+    mp3.write_bytes(bytes(audio))
     return cues
 
 
@@ -125,7 +126,7 @@ def speak(text: str, mp3: Path, voice: str | None = None, rate: str | None = Non
         from generators.audio_generator import generate_audio
         mp3.unlink(missing_ok=True)
         generate_audio(text, mp3, voice=voice)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise RuntimeError(f"TTS failed for {mp3.name}: {last_err or e}") from e
     if not mp3.exists() or mp3.stat().st_size < 1000:
         raise RuntimeError(f"TTS produced no audio for {mp3.name} (edge-tts error: {last_err})")
@@ -166,8 +167,7 @@ def heygen_render(text: str, out_mp4: Path, aspect: str = "16:9", timeout: int =
             with requests.get(data["video_url"], stream=True, timeout=300) as dl:
                 dl.raise_for_status()
                 with open(out_mp4, "wb") as f:
-                    for chunk in dl.iter_content(1 << 20):
-                        f.write(chunk)
+                    f.writelines(dl.iter_content(1 << 20))
             return out_mp4
         if data["status"] == "failed":
             raise RuntimeError(f"HeyGen failed: {data.get('error')}")

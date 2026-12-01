@@ -19,9 +19,9 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional
 
-from iff import config, market_data as md, rules
+from iff import config, rules
+from iff import market_data as md
 from iff.ledger import Ledger, LedgerError
 
 HUB_SCHEMA = """
@@ -90,7 +90,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _opt_float(v) -> Optional[float]:
+def _opt_float(v) -> float | None:
     if v in (None, ""):
         return None
     try:

@@ -302,8 +302,8 @@ def buy(query, portfolio, reasons, thesis, amount, units, leverage, short, ipo, 
     """
     hub, actor = _admin_hub()
     q = " ".join(query)
-    kw = dict(amount=amount, units=units, leverage=leverage, direction=-1 if short else 1,
-              tag="ipo" if ipo else "core")
+    kw = {"amount": amount, "units": units, "leverage": leverage,
+          "direction": -1 if short else 1, "tag": "ipo" if ipo else "core"}
     try:
         if preview:
             console.print(hub.preview_buy(actor, portfolio, q, **kw))

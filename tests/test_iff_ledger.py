@@ -5,7 +5,7 @@
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Offline tests for the ledger, auto-update (mark), rules & sizing.
 # ──────────────────────────────────────────────────────────────────────────────
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -14,6 +14,10 @@ from iff.ledger import Ledger, LedgerError, option_intrinsic, position_value
 from iff.market_data import Snapshot
 
 INCEPTION = config.INCEPTION_DATE
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
 
 
 class FakeFeed:
@@ -45,8 +49,8 @@ def led(tmp_path):
 
 
 def snap(**kw):
-    base = dict(ticker="TEST", name="Test Co", quote_type="EQUITY", as_of="2026-11-30",
-                price=50.0)
+    base = {"ticker": "TEST", "name": "Test Co", "quote_type": "EQUITY", "as_of": "2026-11-30",
+            "price": 50.0}
     base.update(kw)
     return Snapshot(**base)
 
@@ -99,7 +103,7 @@ def test_add_on_and_cap(led):
 
 
 def test_options_only_in_aggressive_and_expiry_settles(led):
-    exp = (date.today() + timedelta(days=60)).isoformat()
+    exp = (_today() + timedelta(days=60)).isoformat()
     opt = {"underlying": "AAPL", "option_type": "call", "strike": 200.0, "expiry": exp}
     with pytest.raises(rules.RuleViolation):
         led.buy("growth", symbol="AAPL270115C00200000", name="AAPL call", asset_type="option",
@@ -121,7 +125,7 @@ def test_options_only_in_aggressive_and_expiry_settles(led):
 
 
 def test_short_dated_option_rejected(led):
-    exp = (date.today() + timedelta(days=7)).isoformat()
+    exp = (_today() + timedelta(days=7)).isoformat()
     with pytest.raises(rules.RuleViolation):
         led.buy("aggressive", symbol="X", name="x", asset_type="option", price=1.0, quantity=1,
                 option={"underlying": "X", "option_type": "call", "strike": 1, "expiry": exp})

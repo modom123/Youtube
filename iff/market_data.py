@@ -18,8 +18,7 @@ import logging
 import math
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import date, datetime, timezone
 
 import pandas as pd
 
@@ -40,7 +39,7 @@ def _yf():
     return yf
 
 
-def _num(v) -> Optional[float]:
+def _num(v) -> float | None:
     try:
         f = float(v)
     except (TypeError, ValueError):
@@ -61,44 +60,44 @@ class Snapshot:
     country: str = ""
     summary: str = ""
     website: str = ""
-    employees: Optional[int] = None
-    market_cap: Optional[float] = None
+    employees: int | None = None
+    market_cap: float | None = None
     # valuation
-    trailing_pe: Optional[float] = None
-    forward_pe: Optional[float] = None
-    price_to_book: Optional[float] = None
+    trailing_pe: float | None = None
+    forward_pe: float | None = None
+    price_to_book: float | None = None
     # income
-    dividend_yield: Optional[float] = None       # trailing-12m, decimal
-    annual_dividend: Optional[float] = None      # $ per share, trailing 12m
-    payout_ratio: Optional[float] = None
+    dividend_yield: float | None = None       # trailing-12m, decimal
+    annual_dividend: float | None = None      # $ per share, trailing 12m
+    payout_ratio: float | None = None
     pay_frequency: str = "none"                  # monthly | quarterly | semiannual | annual | none
-    dividend_growth_5y: Optional[float] = None   # CAGR, decimal
+    dividend_growth_5y: float | None = None   # CAGR, decimal
     # growth & quality
-    revenue_growth: Optional[float] = None
-    earnings_growth: Optional[float] = None
-    profit_margin: Optional[float] = None
-    return_on_equity: Optional[float] = None
-    debt_to_equity: Optional[float] = None       # ratio (not %)
-    free_cash_flow: Optional[float] = None
-    total_revenue: Optional[float] = None
+    revenue_growth: float | None = None
+    earnings_growth: float | None = None
+    profit_margin: float | None = None
+    return_on_equity: float | None = None
+    debt_to_equity: float | None = None       # ratio (not %)
+    free_cash_flow: float | None = None
+    total_revenue: float | None = None
     # risk & returns
-    beta: Optional[float] = None
-    high_52w: Optional[float] = None
-    low_52w: Optional[float] = None
-    return_1y: Optional[float] = None            # total return, decimal
-    return_3y_ann: Optional[float] = None
-    return_5y_ann: Optional[float] = None
-    volatility_1y: Optional[float] = None        # annualized stdev
-    max_drawdown_5y: Optional[float] = None
+    beta: float | None = None
+    high_52w: float | None = None
+    low_52w: float | None = None
+    return_1y: float | None = None            # total return, decimal
+    return_3y_ann: float | None = None
+    return_5y_ann: float | None = None
+    volatility_1y: float | None = None        # annualized stdev
+    max_drawdown_5y: float | None = None
     # analysts
-    analyst_target: Optional[float] = None
-    analyst_count: Optional[int] = None
+    analyst_target: float | None = None
+    analyst_count: int | None = None
     analyst_rating: str = ""
     # ETF-only
-    expense_ratio: Optional[float] = None
+    expense_ratio: float | None = None
     fund_family: str = ""
     category: str = ""
-    total_assets: Optional[float] = None
+    total_assets: float | None = None
     source: str = "Yahoo Finance via yfinance"
     extra: dict = field(default_factory=dict)
 
@@ -106,7 +105,7 @@ class Snapshot:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Snapshot":
+    def from_dict(cls, d: dict) -> Snapshot:
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         return cls(**known)
 
@@ -128,7 +127,7 @@ def resolve_symbol(query: str) -> str:
             log.debug("direct lookup %s failed: %s", sym, e)
     try:
         quotes = yf.Search(q, max_results=8).quotes or []
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise MarketDataError(f"Search failed for {q!r}: {e}") from e
     preferred = [x for x in quotes if x.get("quoteType") in ("EQUITY", "ETF", "MUTUALFUND")]
     us = [x for x in preferred if "." not in x.get("symbol", "")]
@@ -139,7 +138,7 @@ def resolve_symbol(query: str) -> str:
 
 
 # ── Helpers on price history ─────────────────────────────────────────────────
-def _ann_return(series: pd.Series, years: float) -> Optional[float]:
+def _ann_return(series: pd.Series, years: float) -> float | None:
     if series is None or series.empty:
         return None
     end = series.index[-1]
@@ -154,7 +153,7 @@ def _ann_return(series: pd.Series, years: float) -> Optional[float]:
     return total if years == 1 else (1 + total) ** (1 / years) - 1
 
 
-def _max_drawdown(series: pd.Series) -> Optional[float]:
+def _max_drawdown(series: pd.Series) -> float | None:
     if series is None or series.empty:
         return None
     peak = series.cummax()
@@ -334,8 +333,8 @@ _FX_RE = re.compile(r"^([A-Za-z]{3})[/ ]?([A-Za-z]{3})(=X)?$")
 
 def occ_symbol(underlying: str, expiry: str, opt_type: str, strike: float) -> str:
     """Build an OCC contract symbol, e.g. AAPL270115C00250000."""
-    yymmdd = datetime.strptime(expiry, "%Y-%m-%d").strftime("%y%m%d")
-    return f"{underlying.upper()}{yymmdd}{opt_type.upper()[0]}{int(round(strike * 1000)):08d}"
+    yymmdd = date.fromisoformat(expiry).strftime("%y%m%d")
+    return f"{underlying.upper()}{yymmdd}{opt_type.upper()[0]}{round(strike * 1000):08d}"
 
 
 def parse_instrument(query: str) -> dict:
@@ -352,7 +351,7 @@ def parse_instrument(query: str) -> dict:
     if m:
         und, d, cp, k = m.groups()
         return {"asset_type": "option", "symbol": q.upper().replace(" ", ""), "underlying": und,
-                "expiry": datetime.strptime(d, "%y%m%d").strftime("%Y-%m-%d"),
+                "expiry": date(2000 + int(d[:2]), int(d[2:4]), int(d[4:])).isoformat(),
                 "option_type": "call" if cp == "C" else "put", "strike": int(k) / 1000}
     m = _HUMAN_OPT_RE.match(q)
     if m:
@@ -399,8 +398,7 @@ def get_option_snapshot(contract: str) -> Snapshot:
         raise MarketDataError(f"No usable price for {inst['symbol']}")
     k = inst["strike"]
     breakeven = k + premium if inst["option_type"] == "call" else k - premium
-    dte = (datetime.strptime(inst["expiry"], "%Y-%m-%d").date() -
-           datetime.now(timezone.utc).date()).days
+    dte = (date.fromisoformat(inst["expiry"]) - datetime.now(timezone.utc).date()).days
     snap = Snapshot.from_dict(und_snap.to_dict())
     snap.ticker = inst["symbol"]
     snap.name = (f"{und_snap.name} {inst['expiry']} ${k:g} "
@@ -527,7 +525,10 @@ def manual_snapshot(symbol: str, name: str, price: float, kind: str = "stock",
             raise MarketDataError("Bonds need a coupon and a maturity date")
         c = float(coupon)
         c = c / 100 if c > 1 else c                    # accept 8.5 or 0.085
-        datetime.strptime(maturity, "%Y-%m-%d")
+        try:
+            date.fromisoformat(maturity)
+        except ValueError as e:
+            raise MarketDataError(f"Maturity must be YYYY-MM-DD, got {maturity!r}") from e
         extra.update(coupon=c, maturity=maturity, current_yield=c / (float(price) / 100))
         sector = sector or "High-yield credit"
     return Snapshot(ticker=symbol.upper().strip(), name=name or symbol.upper(), quote_type=qt,

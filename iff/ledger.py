@@ -35,11 +35,12 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable, Optional, Protocol
+from typing import Protocol
 
 from iff import config
 
@@ -119,7 +120,7 @@ POSITION_MIGRATIONS = {
 class MarketFeed(Protocol):
     def last_prices(self, symbols: list[str]) -> dict[str, float]: ...
     def dividends(self, symbol: str) -> dict[str, float]: ...      # {YYYY-MM-DD: $/share}
-    def total_return_ratio(self, symbol: str, base_day: date, day: date) -> Optional[float]: ...
+    def total_return_ratio(self, symbol: str, base_day: date, day: date) -> float | None: ...
     def cash_yield(self) -> float: ...
 
 
@@ -181,7 +182,7 @@ def fx_quote_usd(pos: dict, price: float) -> float:
     raise LedgerError(f"No USD conversion rate for {pos['symbol']}")
 
 
-def position_value(pos: dict, price: Optional[float]) -> float:
+def position_value(pos: dict, price: float | None) -> float:
     """Market value in USD (negative for shorts: it's a liability)."""
     if price is None:
         price = pos.get("last_price") or pos["entry_price"]
@@ -199,7 +200,7 @@ def position_value(pos: dict, price: Optional[float]) -> float:
     return d * pos["quantity"] * price
 
 
-def unrealized_pl(pos: dict, price: Optional[float] = None) -> float:
+def unrealized_pl(pos: dict, price: float | None = None) -> float:
     mv = position_value(pos, price)
     if pos["asset_type"] in ("stock", "etf") and (pos.get("direction") or 1) == -1:
         return pos["cost_basis"] + mv          # proceeds received − cost to cover
@@ -331,7 +332,7 @@ class Ledger:
                       (ccy, rate, datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        source))
 
-    def carry_rate(self, base: str, quote: str) -> Optional[float]:
+    def carry_rate(self, base: str, quote: str) -> float | None:
         """Annual carry for LONG base/quote: r(base) − r(quote)."""
         rates = self.fx_rates()
         if base not in rates or quote not in rates:
@@ -354,7 +355,7 @@ class Ledger:
         with self._conn() as c:
             return [dict(r) for r in c.execute(q + " ORDER BY opened_at, id", args)]
 
-    def find_open(self, key: str, symbol: str) -> Optional[dict]:
+    def find_open(self, key: str, symbol: str) -> dict | None:
         with self._conn() as c:
             r = c.execute("SELECT * FROM positions WHERE portfolio=? AND symbol=? AND "
                           "status='open'", (key, symbol.upper())).fetchone()
@@ -811,7 +812,7 @@ class Ledger:
 
         # 6. Benchmarks (total return from the last close before inception)
         base_day = config.INCEPTION_DATE - timedelta(days=1)
-        rel: dict[str, Optional[float]] = {}
+        rel: dict[str, float | None] = {}
         for sym in config.BENCHMARKS:
             try:
                 rel[sym] = self.feed.total_return_ratio(sym, base_day, as_of)

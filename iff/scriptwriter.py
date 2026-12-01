@@ -227,17 +227,18 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
         board_lines.append(line + f", with {b['positions']} positions.")
 
     segs = [
-        ("cold_open", f"{p['signature_open']} Remember: everything here is for education. "
-                      f"{config.CHANNEL_MISSION} {first} Stick with me, because by the end of this "
-                      f"episode you'll know exactly why {tk} is going into one of our portfolios."),
+        ("cold_open", (f"{p['signature_open']} Remember: everything here is for education. "
+                       f"{config.CHANNEL_MISSION} {first} Stick with me, because by the end of "
+                       f"this episode you'll know exactly why {tk} is going into one of our "
+                       "portfolios.")),
         ("business", rest or f"Here is how {name} makes money."),
         ("numbers", "Let's look at the numbers. " + " ".join(numbers)),
         ("bull_bear", "First, the bull case. " + " ".join(bull) + " Now the bear case. "
                       + " ".join(bear)),
         ("decision", decision),
         ("scoreboard", "Time for the scoreboard. " + " ".join(board_lines)),
-        ("close", f"{config.DISCLAIMER_SPOKEN} Would you have put {tk} in this portfolio? "
-                  f"Tell me in the comments. {p['signature_close']}"),
+        ("close", (f"{config.DISCLAIMER_SPOKEN} Would you have put {tk} in this portfolio? "
+                   f"Tell me in the comments. {p['signature_close']}")),
     ]
     headings = dict(config.SEGMENTS)
 

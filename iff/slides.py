@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -113,7 +112,7 @@ def _disclaimer_card(img: Image.Image, d: ImageDraw.ImageDraw,
 
 def long_slide(out: Path, *, heading: str, ticker: str, name: str, price: str,
                portfolio_short: str, portfolio_color: str, bullets: list[str],
-               chart: Optional[Path] = None, hero_text: Optional[str] = None,
+               chart: Path | None = None, hero_text: str | None = None,
                episode_label: str = "", disclaimer_card: bool = False) -> Path:
     W, H = 1920, 1080
     img = _gradient(W, H)
@@ -171,7 +170,7 @@ def long_slide(out: Path, *, heading: str, ticker: str, name: str, price: str,
 
 
 def short_slide(out: Path, *, caption: str, ticker: str, portfolio_short: str,
-                portfolio_color: str, chart: Optional[Path] = None, kicker: str = "") -> Path:
+                portfolio_color: str, chart: Path | None = None, kicker: str = "") -> Path:
     W, H = 1080, 1920
     img = _gradient(W, H)
     d = ImageDraw.Draw(img)

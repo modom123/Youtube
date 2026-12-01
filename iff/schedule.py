@@ -35,7 +35,6 @@ import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
 from zoneinfo import ZoneInfo
 
 from iff import config
@@ -160,7 +159,7 @@ class Autopilot:
             self.enqueue(item[0], item[1], added_by="queue file")
             n += 1
 
-    def _pop(self) -> Optional[dict]:
+    def _pop(self) -> dict | None:
         items = self.queue()
         if not items:
             return None
@@ -176,7 +175,7 @@ class Autopilot:
             r["detail"] = json.loads(r["detail"]) if r.get("detail") else {}
         return rows
 
-    def run_row(self, day: date) -> Optional[dict]:
+    def run_row(self, day: date) -> dict | None:
         with self.ledger._conn() as c:
             r = c.execute("SELECT * FROM daily_runs WHERE run_date=?", (day.isoformat(),)).fetchone()
         return dict(r) if r else None
@@ -241,7 +240,7 @@ class Autopilot:
             return {"source": "queue", "symbol": q[0]["query"], "portfolio": q[0]["portfolio"]}
         return {"source": None}
 
-    def _pending_decision(self) -> Optional[dict]:
+    def _pending_decision(self) -> dict | None:
         from iff.hub import Hub
         hub = Hub(self.ledger)
         cutoff = (_now_utc() - timedelta(days=7)).isoformat()
@@ -249,11 +248,11 @@ class Autopilot:
                  if d["action"] in ("buy", "add", "short") and d["status"] == "executed"
                  and not d.get("episode_dir") and d["created_at"] >= cutoff
                  and d.get("author_name") != "Studio (daily pick)"]
-        return sorted(cands, key=lambda d: d["id"])[0] if cands else None
+        return min(cands, key=lambda d: d["id"]) if cands else None
 
     # ── The daily job ────────────────────────────────────────────────────────
     def run_daily(self, day: date | None = None, force: bool = False,
-                  publish: Optional[bool] = None) -> dict:
+                  publish: bool | None = None) -> dict:
         from iff import pipeline
         s = self.settings()
         day = day or datetime.now(TZ).date()
@@ -338,7 +337,7 @@ def _parse_hhmm(t: str) -> tuple[int, int]:
         if not (0 <= h < 24 and 0 <= m < 60):
             raise ValueError
         return h, m
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise ValueError(f"Time must be HH:MM, got {t!r}") from e
 
 
@@ -351,7 +350,7 @@ def _at(day: date, hhmm: str) -> datetime:
 _started = False
 
 
-def _due(ap: Autopilot) -> Optional[date]:
+def _due(ap: Autopilot) -> date | None:
     s = ap.settings()
     if not s["enabled"]:
         return None

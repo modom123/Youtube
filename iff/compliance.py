@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from iff import config
 
 _NUM_RE = re.compile(r"(?<![A-Za-z])[-+]?\$?\d[\d,]*(?:\.\d+)?\s*(?:%|percent|x\b)?")
-_ALWAYS_OK = {str(n) for n in range(0, 13)} | {
+_ALWAYS_OK = {str(n) for n in range(13)} | {
     "100", "1,000", "100,000", "26", "50", "20", "15", "30", "60", "90", "24", "365",
 }
 

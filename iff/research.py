@@ -12,11 +12,11 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from iff import config, market_data as md, rules
+from iff import config, rules
+from iff import market_data as md
 from iff.facts import build_fact_sheet
 from iff.ledger import Ledger, position_value
 
@@ -98,8 +98,8 @@ def dossier(query: str, ledger: Ledger | None = None, use_cache: bool = True) ->
                 d = md.get_dividends(snap.ticker)
                 for ix, v in d.items():
                     divs_by_year[str(ix.year)] = round(divs_by_year.get(str(ix.year), 0) + float(v), 4)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001
+                log.info("dividend history unavailable for %s: %s", snap.ticker, e)
         base = {"snapshot": snap.to_dict(), "asset_type": at, "history_1y": _series(h1),
                 "history_5y": _series(h5, 300), "dividends_by_year": divs_by_year,
                 "news": _news(hist_sym), "fetched_at": time.time()}
@@ -172,5 +172,5 @@ def ai_brief(dossier_data: dict) -> dict:
     return resp.parsed_output.model_dump()
 
 
-def quick_quote(symbols: list[str]) -> dict[str, Optional[float]]:
+def quick_quote(symbols: list[str]) -> dict[str, float | None]:
     return md.get_last_prices(symbols)

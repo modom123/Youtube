@@ -9,16 +9,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import pandas as pd  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
+import matplotlib.pyplot as plt
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
 
-from iff import config  # noqa: E402
+from iff import config
 
 B = config.BRAND
 
@@ -45,7 +44,7 @@ def _save(fig, path: Path) -> Path:
     return path
 
 
-def price_chart(series: pd.Series, ticker: str, path: Path, buy_price: Optional[float] = None,
+def price_chart(series: pd.Series, ticker: str, path: Path, buy_price: float | None = None,
                 label: str = "1-year price") -> Path:
     fig, ax = plt.subplots(figsize=(12, 6.75))
     fig.subplots_adjust(left=0.08, right=0.97, top=0.82, bottom=0.1)
@@ -64,7 +63,7 @@ def price_chart(series: pd.Series, ticker: str, path: Path, buy_price: Optional[
     return _save(fig, path)
 
 
-def dividend_chart(divs: pd.Series, ticker: str, path: Path) -> Optional[Path]:
+def dividend_chart(divs: pd.Series, ticker: str, path: Path) -> Path | None:
     if divs is None or divs.empty:
         return None
     yearly = divs.groupby(divs.index.year).sum()
