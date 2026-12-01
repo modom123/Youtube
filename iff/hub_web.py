@@ -161,7 +161,7 @@ def buy():
             actor_from_user(), d["portfolio"], d.get("query", ""), d.get("thesis", ""),
             conviction=d.get("conviction"), target_price=d.get("target_price"),
             stop_price=d.get("stop_price"), horizon=d.get("horizon", ""),
-            **_trade_kwargs(d)))
+            reasons=d.get("reasons"), **_trade_kwargs(d)))
     except KeyError as e:
         return jsonify({"error": f"Missing field {e}"}), 400
     except EXPECTED as e:
@@ -177,7 +177,7 @@ def sell():
                                    d.get("thesis", ""), fraction=d.get("fraction"),
                                    quantity=d.get("quantity") or None,
                                    price=d.get("price") or None,
-                                   conviction=d.get("conviction")))
+                                   conviction=d.get("conviction"), reasons=d.get("reasons")))
     except KeyError as e:
         return jsonify({"error": f"Missing field {e}"}), 400
     except EXPECTED as e:
@@ -241,8 +241,11 @@ def decisions_csv():
     rows = _hub().decisions(limit=100_000)
     buf = io.StringIO()
     cols = ["id", "created_at", "portfolio", "symbol", "name", "action", "status", "quantity",
-            "price", "amount", "conviction", "target_price", "stop_price", "horizon",
-            "author_name", "thesis"]
+            "price", "amount", "conviction", "reason_1", "reason_2", "reason_3",
+            "target_price", "stop_price", "horizon", "author_name", "thesis"]
+    for r in rows:
+        for i, txt in enumerate((r.get("reasons") or [])[:3], 1):
+            r[f"reason_{i}"] = txt
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     w.writerows(rows)
@@ -259,7 +262,8 @@ def note():
         did = _hub().note(actor_from_user(), d["portfolio"], d["symbol"], d["action"],
                           d.get("thesis", ""), conviction=d.get("conviction"),
                           target_price=d.get("target_price"), stop_price=d.get("stop_price"),
-                          horizon=d.get("horizon", ""), name=d.get("name", ""))
+                          horizon=d.get("horizon", ""), name=d.get("name", ""),
+                          reasons=d.get("reasons"))
         return jsonify({"decision_id": did})
     except KeyError as e:
         return jsonify({"error": f"Missing field {e}"}), 400

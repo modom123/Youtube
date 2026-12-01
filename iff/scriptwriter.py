@@ -67,8 +67,9 @@ SEGMENT GUIDANCE
 - business: how it actually makes money, in plain English. Moat, customers, competitors.
 - numbers: walk through the key metrics from the FACT SHEET and say what each means.
 - bull_bear: three bull points, three bear points; the bear case gets equal respect.
-- decision: if the FACT SHEET names a Portfolio manager, credit them by name and present
-  their thesis in your own words (conviction, target, stop, horizon when given). Then: which
+- decision: if the FACT SHEET names a Portfolio manager, credit them by name. If it lists
+  "Manager's reason 1/2/3", walk through all three reasons clearly ("Reason one…"), each
+  explained in a sentence or two; then their thesis (conviction, target, stop, horizon). Then: which
   portfolio, why it fits that portfolio's objective, how many dollars and
   shares/contracts were bought, at what price, and the position size. For options state the
   max loss, breakeven and expiration plainly. For forex state the direction, the
@@ -195,8 +196,13 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
 
     pm = _fact(fs, "Portfolio manager")
     pm_line = ""
+    why = [v for k, v in fs.lines if k.startswith("Manager's reason")]
+    if why:
+        words = ("one", "two", "three")
+        pm_line += " Here are the three reasons. " + " ".join(
+            f"Reason {words[i]}: {r.rstrip('.')}." for i, r in enumerate(why[:3]))
     if pm:
-        pm_line = f" This call comes from {pm}."
+        pm_line = f" This call comes from {pm}." + pm_line
         if _fact(fs, "Manager's thesis"):
             pm_line += " In their words: " + _fact(fs, "Manager's thesis")
     if trade:

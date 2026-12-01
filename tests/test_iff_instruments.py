@@ -231,23 +231,28 @@ def test_hub_permissions_decisions_and_watchlist(led):
     assert not hub.can_access(OTHER)
     snap = Snapshot(ticker="XYZ", name="XYZ", quote_type="EQUITY", as_of="x", price=50.0)
     with pytest.raises(PermissionDenied):
-        hub.buy(PM, "growth", "XYZ", "A thesis that is long enough.", snap=snap)
-    with pytest.raises(HubError):
-        hub.buy(PM, "aggressive", "XYZ", "too short", snap=snap)
+        hub.buy(PM, "growth", "XYZ", "A thesis that is long enough.", snap=snap, reasons=["Market leader", "Revenue growth", "Buying opportunity"])
+    with pytest.raises(HubError):                                   # needs exactly 3 reasons
+        hub.buy(PM, "aggressive", "XYZ", "notes", snap=snap, reasons=["only one"])
     prev = hub.preview_buy(PM, "aggressive", "XYZ", snap=snap, direction=-1)
     assert prev["ok"] and prev["side"] == "short" and prev["borrow_cost_per_year"] > 0
     r = hub.buy(PM, "aggressive", "XYZ", "Overvalued; margins compressing next two quarters.",
-                snap=snap, direction=-1, conviction=4, target_price=35)
+                snap=snap, direction=-1, conviction=4, target_price=35,
+                reasons=["Overvalued", "Margins compressing", "Insider selling"])
     assert r["action"] == "short"
     hub.add_watch(PM, "aggressive", "ABC", "wait for pullback", 20)
     assert hub.watchlist("aggressive")[0]["symbol"] == "ABC"
-    hub.note(PM, "aggressive", "ABC", "watch", "Waiting for earnings before acting on it.")
+    hub.note(PM, "aggressive", "ABC", "watch", "", reasons=["Waiting for earnings"])
     led.feed.prices["XYZ"] = 45.0
+    with pytest.raises(HubError):
+        hub.sell(PM, "aggressive", "XYZ", "no reasons", fraction=1, price=45.0)
     s = hub.sell(PM, "aggressive", "XYZ", "Target nearly hit; locking in gains now.",
-                 fraction=1, price=45.0)
+                 fraction=1, price=45.0,
+                 reasons=["Target reached", "Short squeeze risk", "Better shorts elsewhere"])
     assert s["action"] == "cover" and s["realized"] == pytest.approx(r["quantity"] * 5, abs=0.01)
-    acts = [d["action"] for d in hub.decisions("aggressive")]
-    assert acts[:3] == ["sell", "watch", "short"]
+    decs = hub.decisions("aggressive")
+    assert [d["action"] for d in decs][:3] == ["sell", "watch", "short"]
+    assert decs[2]["reasons"] == ["Overvalued", "Margins compressing", "Insider selling"]
     ov = hub.overview(PM)
     assert ov["me"]["portfolios"] == ["aggressive"]
     agg = next(p for p in ov["portfolios"] if p["key"] == "aggressive")
@@ -307,6 +312,7 @@ def test_hub_web_api(tmp_path, monkeypatch):
     # manual IPO buy through the API
     body = {"portfolio": "aggressive", "query": "NEWCO", "ipo": True, "amount": 2000,
             "thesis": "Category leader at a reasonable IPO valuation.",
+            "reasons": ["Category leader", "Reasonable IPO valuation", "Strong backers"],
             "manual": {"symbol": "NEWCO", "name": "NewCo", "price": 20}}
     assert json.loads(c.post("/api/hub/preview", json=body).data)["ok"]
     r = c.post("/api/hub/buy", json=body)
@@ -402,3 +408,17 @@ def test_disclaimers_enforced_on_episode_and_every_short():
     assert compliance.enforce_disclaimers(sc) == []            # idempotent
     assert "EDUCATIONAL PURPOSES ONLY" in compliance.description_header()
     assert "educational purposes only" in config.DISCLAIMER_SPOKEN.lower()
+
+
+
+def test_reasons_shown_on_position_and_csv(led):
+    hub = Hub(led)
+    snap = Snapshot(ticker="NVDA", name="NVIDIA", quote_type="EQUITY", as_of="x", price=180.0,
+                    sector="Technology")
+    hub.buy(ADMIN, "growth", "NVDA", "", snap=snap, amount=4000,
+            reasons=["Market leader", "Revenue growth", "Buying opportunity after CEO controversy"])
+    h = led.holdings("growth")[0]
+    assert h["reasons"][2] == "Buying opportunity after CEO controversy"
+    assert led.position_report("growth", "NVDA")["position"]["reasons"][0] == "Market leader"
+    with pytest.raises(HubError):                                  # reasons too long
+        hub.buy(ADMIN, "growth", "NVDA", "", snap=snap, reasons=["x" * 200, "b", "c"])

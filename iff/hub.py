@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/hub.py
 # Created:  2026-12-01 06:45 UTC
-# Updated:  2026-12-01 08:10 UTC
+# Updated:  2026-12-01 12:05 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Investment Hub core: portfolio managers, permissions, decision log
 #           (every buy/sell carries a thesis), watchlists, trade execution.
@@ -16,6 +16,7 @@ channel has a permanent, auditable record of *why* each move was made.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -63,6 +64,8 @@ CREATE TABLE IF NOT EXISTS watchlist (
 """
 
 TRADE_ACTIONS = ("buy", "add", "short", "trim", "sell")
+REASONS_REQUIRED = 3            # every trade carries exactly three short reasons
+MAX_REASON_CHARS = 120
 NOTE_ACTIONS = ("hold", "watch", "avoid")
 MIN_THESIS_CHARS = 20
 
@@ -101,6 +104,9 @@ class Hub:
         self.ledger = ledger or Ledger()
         with self.ledger._conn() as c:
             c.executescript(HUB_SCHEMA)
+            have = {r["name"] for r in c.execute("PRAGMA table_info(decisions)")}
+            if "reasons" not in have:
+                c.execute("ALTER TABLE decisions ADD COLUMN reasons TEXT")
         self.ledger.init_portfolios()
 
     # ── Managers & permissions ───────────────────────────────────────────────
@@ -142,12 +148,29 @@ class Hub:
                                    f"{config.PORTFOLIOS[portfolio].name}")
 
     # ── Decisions ────────────────────────────────────────────────────────────
-    def _validate_decision(self, action: str, thesis: str, conviction) -> int | None:
+    @staticmethod
+    def clean_reasons(reasons) -> list[str]:
+        if isinstance(reasons, str):
+            reasons = [r for r in reasons.replace("\n", "|").split("|")]
+        out = [str(r).strip() for r in (reasons or []) if str(r).strip()]
+        for r in out:
+            if len(r) > MAX_REASON_CHARS:
+                raise HubError(f"Keep each reason under {MAX_REASON_CHARS} characters")
+        return out
+
+    def _validate_decision(self, action: str, thesis: str, conviction,
+                           reasons=None) -> int | None:
         if action not in TRADE_ACTIONS + NOTE_ACTIONS:
             raise HubError(f"Unknown action {action!r}")
-        if len((thesis or "").strip()) < MIN_THESIS_CHARS:
-            raise HubError(f"Write a thesis of at least {MIN_THESIS_CHARS} characters — "
-                           "every decision is on the record")
+        reasons = self.clean_reasons(reasons)
+        if action in TRADE_ACTIONS:
+            if len(reasons) != REASONS_REQUIRED:
+                raise HubError(f"Give exactly {REASONS_REQUIRED} reasons for this "
+                               f"{'sale' if action in ('trim', 'sell') else 'purchase'} — "
+                               "e.g. market leader · revenue growth · buying opportunity")
+        elif not reasons and len((thesis or "").strip()) < MIN_THESIS_CHARS:
+            raise HubError("Give at least one reason (or a short note) — every decision is "
+                           "on the record")
         if conviction in (None, ""):
             return None
         c = int(conviction)
@@ -162,17 +185,18 @@ class Hub:
             cur = c.execute(f"INSERT INTO decisions ({cols}) VALUES ({qs})", tuple(d.values()))
             return int(cur.lastrowid)
 
-    def note(self, actor: Actor, portfolio: str, symbol: str, action: str, thesis: str,
+    def note(self, actor: Actor, portfolio: str, symbol: str, action: str, thesis: str = "",
              conviction=None, target_price=None, stop_price=None, horizon: str = "",
-             name: str = "") -> int:
+             name: str = "", reasons=None) -> int:
         """Log a non-trade decision: hold / watch / avoid."""
         self.require(actor, portfolio)
         if action not in NOTE_ACTIONS:
             raise HubError("Use buy/sell for trades; notes are hold, watch or avoid")
-        conv = self._validate_decision(action, thesis, conviction)
+        conv = self._validate_decision(action, thesis, conviction, reasons)
         return self._insert_decision(
             portfolio=portfolio, symbol=symbol.upper(), name=name, action=action,
-            status="noted", thesis=thesis.strip(), conviction=conv,
+            status="noted", thesis=(thesis or "").strip(), conviction=conv,
+            reasons=json.dumps(self.clean_reasons(reasons)),
             target_price=_opt_float(target_price), stop_price=_opt_float(stop_price),
             horizon=horizon, author_name=actor.name, author_email=actor.email,
             created_at=_now())
@@ -187,14 +211,23 @@ class Hub:
             q += " AND symbol=?"
             args.append(symbol.upper())
         with self.ledger._conn() as c:
-            return [dict(r) for r in c.execute(q + " ORDER BY id DESC LIMIT ?", (*args, limit))]
+            rows = [dict(r) for r in c.execute(q + " ORDER BY id DESC LIMIT ?", (*args, limit))]
+        return [self._decode(r) for r in rows]
+
+    @staticmethod
+    def _decode(row: dict) -> dict:
+        try:
+            row["reasons"] = json.loads(row.get("reasons") or "[]")
+        except ValueError:
+            row["reasons"] = []
+        return row
 
     def decision(self, decision_id: int) -> dict:
         with self.ledger._conn() as c:
             r = c.execute("SELECT * FROM decisions WHERE id=?", (decision_id,)).fetchone()
         if not r:
             raise HubError(f"No decision #{decision_id}")
-        return dict(r)
+        return self._decode(dict(r))
 
     def attach_episode(self, decision_id: int, job_dir: str) -> None:
         with self.ledger._conn() as c:
@@ -268,42 +301,46 @@ class Hub:
             out["borrow_cost_per_year"] = res.amount * config.DEFAULT_BORROW_RATE
         return out
 
-    def buy(self, actor: Actor, portfolio: str, query: str, thesis: str, amount=None,
+    def buy(self, actor: Actor, portfolio: str, query: str, thesis: str = "", amount=None,
             conviction=None, target_price=None, stop_price=None, horizon: str = "",
             direction: int = 1, tag: str = "core", snap: md.Snapshot | None = None,
-            leverage: float = 1.0, units=None, manual: dict | None = None) -> dict:
+            leverage: float = 1.0, units=None, manual: dict | None = None,
+            reasons=None) -> dict:
         self.require(actor, portfolio)
-        conv = self._validate_decision("buy", thesis, conviction)
+        conv = self._validate_decision("buy", thesis, conviction, reasons)
+        reasons = self.clean_reasons(reasons)
         snap = snap or self._snap(query, manual)
         res, at = self._order(portfolio, snap, amount, direction, tag, False, leverage, units)
         short = direction == -1 and at in ("stock", "etf")
         action = "add" if res.added_to_existing else ("short" if short else "buy")
         did = self._insert_decision(
             portfolio=portfolio, symbol=snap.ticker, name=snap.name, action=action,
-            status="executed", thesis=thesis.strip(), conviction=conv,
+            status="executed", thesis=(thesis or "").strip(), conviction=conv,
+            reasons=json.dumps(reasons),
             target_price=_opt_float(target_price), stop_price=_opt_float(stop_price),
             horizon=horizon, quantity=res.quantity, price=res.price, amount=res.amount,
             trade_id=self.ledger.last_trade_id(), author_name=actor.name,
             author_email=actor.email, created_at=_now())
-        with self.ledger._conn() as c:   # keep the latest thesis on the position too
-            c.execute("UPDATE positions SET thesis=? WHERE id=?", (thesis.strip(),
-                                                                   res.position_id))
+        with self.ledger._conn() as c:   # the latest reasons/notes live on the position too
+            c.execute("UPDATE positions SET thesis=?, reasons=? WHERE id=?",
+                      ((thesis or "").strip(), json.dumps(reasons), res.position_id))
         self.remove_watch(actor, portfolio, snap.ticker, missing_ok=True)
         return {"decision_id": did, "action": action, "symbol": snap.ticker, "name": snap.name,
                 "asset_type": at, "quantity": res.quantity, "price": res.price,
-                "amount": res.amount,
+                "amount": res.amount, "reasons": reasons,
                 "leverage": float(leverage or 1) if at in ("forex", "commodity") else 1}
 
-    def sell(self, actor: Actor, portfolio: str, symbol: str, thesis: str,
+    def sell(self, actor: Actor, portfolio: str, symbol: str, thesis: str = "",
              fraction: float | None = None, quantity: float | None = None,
-             price: float | None = None, conviction=None, dry_run: bool = False) -> dict:
+             price: float | None = None, conviction=None, dry_run: bool = False,
+             reasons=None) -> dict:
         """Sell / cover all (fraction=1), trim (0<fraction<1) or a set quantity."""
         self.require(actor, portfolio)
         pos = self.ledger.find_open(portfolio, symbol.upper())
         if not pos:
             raise HubError(f"No open {symbol.upper()} position in "
                            f"{config.PORTFOLIOS[portfolio].name}")
-        conv = None if dry_run else self._validate_decision("sell", thesis, conviction)
+        conv = None if dry_run else self._validate_decision("sell", thesis, conviction, reasons)
         if quantity is None:
             f = 1.0 if fraction in (None, "") else float(fraction)
             if not 0 < f <= 1:
@@ -327,7 +364,8 @@ class Hub:
         out["decision_id"] = self._insert_decision(
             portfolio=portfolio, symbol=pos["symbol"], name=pos["name"],
             action="sell" if action in ("sell", "cover") else "trim",
-            status="executed", thesis=thesis.strip(), conviction=conv, quantity=r.quantity,
+            status="executed", thesis=(thesis or "").strip(), conviction=conv,
+            reasons=json.dumps(self.clean_reasons(reasons)), quantity=r.quantity,
             price=r.price, amount=r.cash_delta, trade_id=self.ledger.last_trade_id(),
             author_name=actor.name, author_email=actor.email, created_at=_now())
         return out

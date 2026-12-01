@@ -138,7 +138,10 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
             from iff.hub import Hub
             hub = Hub(led)
             short = direction == -1 and at in ("stock", "etf")
+            auto_reasons = (list(chosen.reasons) + ([thesis] if thesis else []) +
+                            [spec.objective])[:3]
             did = hub._insert_decision(
+                reasons=json.dumps(auto_reasons),
                 portfolio=key, symbol=snap.ticker, name=snap.name,
                 action="add" if res.added_to_existing else ("short" if short else "buy"),
                 status="executed",
@@ -149,6 +152,10 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
                 author_email="", created_at=datetime.now(timezone.utc).isoformat(
                     timespec="seconds"))
             trade_info["decision_id"] = did
+            trade_info["reasons"] = auto_reasons
+            with led._conn() as c:
+                c.execute("UPDATE positions SET reasons=? WHERE id=?",
+                          (json.dumps(auto_reasons), res.position_id))
         except Exception as e:  # noqa: BLE001
             log.warning("could not log decision: %s", e)
 
@@ -159,6 +166,8 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
         fs.add("Portfolio manager", f"{manager['name']}, {manager.get('title') or 'Portfolio Manager'}")
     if decision:
         fs.add("Manager's decision", decision["action"].upper())
+        for i, r in enumerate(decision.get("reasons") or [], 1):
+            fs.add(f"Manager's reason {i}", r)
         fs.add("Manager's thesis", decision.get("thesis", ""))
         if decision.get("conviction"):
             fs.add("Manager's conviction", f"{decision['conviction']} out of 5")
@@ -172,12 +181,15 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
 
     _say("writing script…")
     script, writer = write_script(fs, snap.summary, today, trade_info, board, force_template)
+    _apply_reasons(script, (decision or {}).get("reasons") or (trade_info or {}).get("reasons"))
     fixes = compliance.enforce_disclaimers(script)
     report = _check_script(script, fs)
     if not report.ok and writer == "claude":
         _say(f"{report.summary()} — asking for a revision")
         script, writer = write_script(fs, snap.summary, today, trade_info, board,
                                       force_template, feedback=report.summary())
+        _apply_reasons(script, (decision or {}).get("reasons") or
+                       (trade_info or {}).get("reasons"))
         fixes = compliance.enforce_disclaimers(script)
         report = _check_script(script, fs)
     _say(report.summary())
@@ -236,6 +248,15 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
     manifest["files"]["manifest"] = str(mpath)
     _say(f"done → {job}")
     return manifest
+
+
+def _apply_reasons(script: VideoScript, reasons: Optional[list]) -> None:
+    """Show the three reasons on screen during 'The Decision'."""
+    if not reasons:
+        return
+    for seg in script.segments:
+        if seg.key == "decision":
+            seg.on_screen = [str(r)[:60] for r in reasons[:3]]
 
 
 def _history_symbol(snap: md.Snapshot, at: str) -> str:

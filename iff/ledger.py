@@ -111,6 +111,7 @@ POSITION_MIGRATIONS = {
     "borrow_rate": "REAL", "coupon": "REAL", "maturity": "TEXT",
     "price_source": "TEXT DEFAULT 'market'", "last_accrual_date": "TEXT",
     "realized_pl": "REAL DEFAULT 0", "leverage": "REAL DEFAULT 1",
+    "reasons": "TEXT",              # JSON list: the 3 reasons behind the latest buy
 }
 
 
@@ -380,6 +381,10 @@ class Ledger:
         nav = self.nav(key)
         out = []
         for pos in self.open_positions(key):
+            try:
+                pos["reasons"] = json.loads(pos.get("reasons") or "[]")
+            except ValueError:
+                pos["reasons"] = []
             mv = position_value(pos, None)
             upl = unrealized_pl(pos)
             inc = self.position_income(pos["id"])
@@ -410,6 +415,10 @@ class Ledger:
             events = [dict(e) for e in c.execute(
                 "SELECT * FROM cash_events WHERE position_id=? ORDER BY event_date, id",
                 (pos["id"],))]
+        try:
+            pos["reasons"] = json.loads(pos.get("reasons") or "[]")
+        except ValueError:
+            pos["reasons"] = []
         is_open = pos["status"] == "open"
         upl = unrealized_pl(pos) if is_open else 0.0
         inc = self.position_income(pos["id"])

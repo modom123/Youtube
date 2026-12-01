@@ -94,7 +94,7 @@ def test_daily_runs_once_and_prefers_manager_decisions(ap):
     hub = Hub(ap.ledger)
     snap = Snapshot(ticker="XYZ", name="XYZ", quote_type="EQUITY", as_of="x", price=50.0)
     hub.buy(Actor("PM", "pm@x.com", True), "growth", "XYZ",
-            "Strong moat and accelerating revenue growth.", snap=snap)
+            "Strong moat and accelerating revenue growth.", snap=snap, reasons=["Market leader", "Revenue growth", "Buying opportunity"])
     ap.enqueue("O", "paycheck")
     ap.update_settings(auto_publish=True)
     r = ap.run_daily(MON)

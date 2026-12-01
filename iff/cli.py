@@ -278,7 +278,9 @@ def _admin_hub():
 @cli.command()
 @click.argument("query", nargs=-1, required=True)
 @click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, required=True)
-@click.option("--thesis", required=True, help="Why (≥ 20 chars) — goes in the decision log")
+@click.option("--reason", "-r", "reasons", multiple=True,
+              help="Give exactly 3: -r 'Market leader' -r 'Revenue growth' -r 'Buying opportunity'")
+@click.option("--thesis", default="", help="Optional longer notes")
 @click.option("--amount", type=float, help="USD (forex: the margin). Default: rules sizing")
 @click.option("--units", type=float, help="Forex: base-currency units, e.g. 3000 for AUD/JPY")
 @click.option("--leverage", type=float, default=1.0, show_default=True)
@@ -289,13 +291,14 @@ def _admin_hub():
 @click.option("--stop", type=float)
 @click.option("--horizon", default="")
 @click.option("--preview", is_flag=True, help="Check rules and sizing only")
-def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, conviction, target, stop,
-        horizon, preview):
+def buy(query, portfolio, reasons, thesis, amount, units, leverage, short, ipo, conviction,
+        target, stop, horizon, preview):
     """Book a trade without making an episode (logged as a decision).
 
     \b
-      python -m iff buy AUD/JPY --units 3000 -p maverick --thesis "..."
-      python -m iff buy AUD/JPY --amount 3000 --leverage 10 -p maverick --thesis "..."
+      python -m iff buy NVDA -p builder -r "Market leader" -r "Revenue growth" \\
+          -r "Buying opportunity after CEO controversy"
+      python -m iff buy AUD/JPY --units 3000 -p maverick -r ... -r ... -r ...
     """
     hub, actor = _admin_hub()
     q = " ".join(query)
@@ -306,7 +309,7 @@ def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, convictio
             console.print(hub.preview_buy(actor, portfolio, q, **kw))
             return
         r = hub.buy(actor, portfolio, q, thesis, conviction=conviction, target_price=target,
-                    stop_price=stop, horizon=horizon, **kw)
+                    stop_price=stop, horizon=horizon, reasons=list(reasons), **kw)
     except Exception as e:  # noqa: BLE001
         console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
@@ -325,14 +328,16 @@ def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, convictio
 @click.option("--coupon", type=float, required=True, help="Annual coupon, e.g. 8.5 (percent)")
 @click.option("--maturity", required=True, help="YYYY-MM-DD")
 @click.option("--amount", type=float, help="USD to invest (default: rules sizing)")
-@click.option("--thesis", required=True)
-def bond(symbol, portfolio, name, price, coupon, maturity, amount, thesis):
+@click.option("--reason", "-r", "reasons", multiple=True, help="Exactly 3 reasons")
+@click.option("--thesis", default="")
+def bond(symbol, portfolio, name, price, coupon, maturity, amount, reasons, thesis):
     """Buy an individual (high-yield) bond. Coupon accrues daily; par at maturity."""
     hub, actor = _admin_hub()
     manual = {"symbol": symbol, "name": name, "price": price, "kind": "bond",
               "coupon": coupon, "maturity": maturity}
     try:
-        r = hub.buy(actor, portfolio, symbol, thesis, amount=amount, manual=manual)
+        r = hub.buy(actor, portfolio, symbol, thesis, amount=amount, manual=manual,
+                    reasons=list(reasons))
     except Exception as e:  # noqa: BLE001
         console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)

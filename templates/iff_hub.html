@@ -1,7 +1,7 @@
 {# ─────────────────────────────────────────────────────────────────────────────
    File:     templates/iff_hub.html
    Created:  2026-12-01 07:20 UTC
-   Updated:  2026-12-01 11:30 UTC
+   Updated:  2026-12-01 12:20 UTC
    Project:  Investing For Your Future — daily YouTube channel engine
    Purpose:  Investment Hub: 4 portfolios & managers, research, trade tickets,
              decision log, watchlists, decision → episode.
@@ -61,6 +61,8 @@
   .hb-modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:100; padding:16px; }
   .hb-modal { background:var(--c-card); border:1px solid var(--c-border); border-radius:14px; padding:20px; width:min(520px,100%); max-height:90vh; overflow:auto; }
   .hb-thesis { max-width:360px; min-width:200px; font-size:.82rem; opacity:.9; }
+  .hb-why { margin:0; padding-left:16px; font-size:.82rem; min-width:220px; max-width:380px; }
+  .hb-why li { margin:1px 0; }
   .hb-table a, .hb-card a { color:var(--c-gold); text-decoration:none; } .hb-table a:hover { text-decoration:underline; }
   .hb-news a { color:inherit; text-decoration:none; } .hb-news a:hover { text-decoration:underline; }
   .hb-news li { margin-bottom:8px; }
@@ -178,6 +180,10 @@ const pctPlain = (v, d = 1) => v == null ? '—' : (v * 100).toFixed(d) + '%';
 const cls = v => (v == null || Math.abs(v) < 1e-6) ? '' : (v > 0 ? 'up' : 'down');
 const qty = v => Number(v).toLocaleString(undefined, {maximumFractionDigits: 4});
 let OV = null, CUR = null, RES = null, PREVIEW_OK = false;
+const whyList = (reasons, notes) => (reasons && reasons.length ? '<ol class="hb-why">' + reasons.map(r => `<li>${esc(r)}</li>`).join('') + '</ol>' : '') +
+  (notes ? `<div class="hb-muted" style="font-size:.78rem;margin-top:2px">${esc(notes)}</div>` : '');
+const reasonInputs = (prefix, ex) => [0, 1, 2].map(i => `<input id="${prefix}${i}" maxlength="120" placeholder="Reason ${i + 1} — e.g. ${esc(ex[i])}" style="width:100%;margin-bottom:6px">`).join('');
+const readReasons = prefix => [0, 1, 2].map(i => ($(prefix + i) || {}).value || '').map(x => x.trim()).filter(Boolean);
 
 async function api(url, opts = {}) {
   const r = await fetch(url, {headers: {'Content-Type': 'application/json'}, ...opts});
@@ -272,12 +278,12 @@ function renderPortfolio() {
       <td class="num">${money(h.market_value)}<div class="hb-muted">exp. ${money(h.exposure, 0)}</div></td><td class="num">${pctPlain(h.weight)}</td>
       <td class="num ${cls(h.unrealized)}"><a href="#" data-pos="${esc(h.symbol)}" style="color:inherit">${money(h.unrealized)}<div>${pct(h.unrealized_pct, 1)}</div></a></td>
       <td class="num ${cls(h.income)}">${h.income ? money(h.income) : ''}</td>
-      <td class="hb-thesis">${esc(h.thesis || '')}</td>
+      <td>${whyList(h.reasons, h.thesis)}</td>
       <td style="white-space:nowrap">${p.can_trade ? `<button class="hb-btn sm ghost" data-add="${esc(h.symbol)}">Add</button>
         <button class="hb-btn sm ghost" data-sell="${esc(h.symbol)}" data-frac="0.5">Trim</button>
         <button class="hb-btn sm danger" data-sell="${esc(h.symbol)}" data-frac="1">${h.side === 'short' ? 'Cover' : 'Sell'}</button>
         ${h.price_source === 'manual' ? `<button class="hb-btn sm ghost" data-mprice="${esc(h.symbol)}">Price</button>` : ''}` : ''}</td></tr>`).join('');
-  $('holdTbl').innerHTML = `<thead><tr><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Last</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Capital P&amp;L</th><th class="num">Income</th><th>Thesis</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="hb-muted">No positions yet — find one in Research &amp; Trade.</td></tr>'}</tbody>`;
+  $('holdTbl').innerHTML = `<thead><tr><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Last</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Capital P&amp;L</th><th class="num">Income</th><th>Why we own it</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="hb-muted">No positions yet — find one in Research &amp; Trade.</td></tr>'}</tbody>`;
   const A = p.analytics;
   $('retTbl').innerHTML = '<thead><tr><th>Period</th><th class="num">Portfolio</th><th class="num">Benchmark</th><th class="num">Difference</th></tr></thead><tbody>' +
     ['1M', '3M', '6M', '1Y', 'YTD', 'Since inception', 'Annualized'].filter(k => A.returns[k]).map(k => [k, A.returns[k]]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num ${cls(v.portfolio)}">${v.portfolio == null ? '<span class="hb-muted">' + esc(v.note || '—') + '</span>' : pct(v.portfolio)}</td>
@@ -329,7 +335,7 @@ async function positionModal(key, sym) {
     ${row('TOTAL P&L', '<b>' + money(r.total_pl) + '</b>', cls(r.total_pl))}</table>
     <h3 style="margin-top:14px">Trades</h3><table class="hb-table">${tr}</table>
     ${ev ? `<h3 style="margin-top:14px">Income &amp; charges</h3><table class="hb-table">${ev}</table>` : ''}
-    ${p.thesis ? `<p class="hb-muted" style="margin-top:10px">Thesis: ${esc(p.thesis)}</p>` : ''}
+    ${(p.reasons && p.reasons.length) || p.thesis ? `<h3 style="margin-top:14px">Why we own it</h3>${whyList(p.reasons, p.thesis)}` : ''}
     <div class="hb-row" style="margin-top:12px"><button class="hb-btn ghost" onclick="document.getElementById('modalBg').style.display='none'">Close</button></div>`);
 }
 
@@ -341,12 +347,14 @@ async function sellModal(key, sym, frac) {
   openModal(`<h3>${frac >= 1 ? 'Sell' : 'Trim'} ${esc(sym)} — ${esc(pf(key).name)}</h3>
     <div class="hb-row"><select id="sFrac"><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100% (close)</option></select>
     <input id="sPrice" type="number" step="0.0001" placeholder="Price (blank = market)"></div>
-    <textarea id="sThesis" placeholder="Why are you selling? (required — it goes in the decision log)"></textarea>
+    <div class="hb-muted" style="margin-bottom:6px">Three reasons for selling (required — they go in the decision log):</div>
+    ${reasonInputs('sR', ['Target price reached', 'Thesis broken — growth slowing', 'Better opportunity elsewhere'])}
+    <textarea id="sThesis" placeholder="Notes (optional)" style="min-height:60px"></textarea>
     <div class="hb-row" style="margin-top:10px"><select id="sConv"><option value="">Conviction</option>${[1,2,3,4,5].map(i => `<option>${i}</option>`).join('')}</select>
     <button class="hb-btn ghost" id="sPrev">Preview</button><button class="hb-btn danger" id="sGo" disabled>Confirm</button><button class="hb-btn ghost" id="sCancel">Cancel</button></div>
     <div id="sMsg"></div>`);
   $('sFrac').value = String(frac); $('sCancel').onclick = closeModal;
-  const body = () => ({portfolio: key, symbol: sym, fraction: Number($('sFrac').value), price: $('sPrice').value || null, thesis: $('sThesis').value, conviction: $('sConv').value || null, side: 'sell'});
+  const body = () => ({portfolio: key, symbol: sym, fraction: Number($('sFrac').value), price: $('sPrice').value || null, thesis: $('sThesis').value, reasons: readReasons('sR'), conviction: $('sConv').value || null, side: 'sell'});
   $('sFrac').onchange = $('sPrice').oninput = () => { $('sGo').disabled = true; };
   $('sPrev').onclick = async () => {
     try { const r = await post('/api/hub/preview', body());
@@ -436,7 +444,9 @@ function renderResearch(prefPortfolio) {
         : isEq ? '<label class="inline"><input type="checkbox" id="tShort"> Sell short</label>' : ''}
         ${RES.asset_type === 'stock' ? '<label class="inline"><input type="checkbox" id="tIpo"> IPO</label>' : ''}
         <label class="inline"><input type="checkbox" id="tSpecial"> Special situation</label></div>
-      <textarea id="tThesis" placeholder="Investment thesis (required): why this, why now, why this portfolio, what would make you wrong?"></textarea>
+      <div class="hb-muted" style="margin-bottom:6px"><b>Three reasons</b> (required for every trade — shown in the portfolio and the episode):</div>
+      ${reasonInputs('tR', isFx ? ['Positive interest carry', 'Central bank divergence', 'Technical support level'] : isCmd ? ['Supply deficit', 'Seasonal demand', 'Weak dollar tailwind'] : ['Market leader', 'Revenue growth', 'Buying opportunity after a selloff'])}
+      <textarea id="tThesis" placeholder="Notes (optional): what would make you wrong?" style="min-height:60px"></textarea>
       <div class="hb-row" style="margin-top:10px">
         <select id="tConv"><option value="">Conviction 1–5</option>${[1,2,3,4,5].map(i => `<option>${i}</option>`).join('')}</select>
         <select id="tHor"><option value="">Horizon</option><option>3 months</option><option>6–12 months</option><option>1–3 years</option><option>3–5 years</option><option>5+ years</option>${isOpt ? '<option>to expiration</option>' : ''}</select></div>
@@ -447,7 +457,7 @@ function renderResearch(prefPortfolio) {
       <h3>Log without trading</h3>
       <div class="hb-row"><select id="nAct"><option value="watch">Watch</option><option value="hold">Hold</option><option value="avoid">Avoid</option></select>
         <button class="hb-btn ghost" id="nGo">Log decision</button><button class="hb-btn ghost" id="wGo">+ Watchlist</button></div>
-      <div class="hb-muted">Uses the thesis box above. The watchlist note is optional.</div>
+      <div class="hb-muted">Uses the reasons and notes above (at least one reason for a logged decision).</div>
       ` : '<div class="hb-muted">You can research everything, but you are not assigned to a portfolio. Ask an admin to add you in Managers.</div>'}
     </div>
   </div>`;
@@ -464,7 +474,7 @@ function renderResearch(prefPortfolio) {
     short: $('tShort') ? $('tShort').checked : false, leverage: $('tLev') ? Number($('tLev').value) : 1,
     units: $('tUnits') && $('tUnits').value ? Number($('tUnits').value) : null, ipo: $('tIpo') ? $('tIpo').checked : false,
     manual: RES.manual || null,
-    thesis: $('tThesis').value, conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
+    thesis: $('tThesis').value, reasons: readReasons('tR'), conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
   $('tPrev').onclick = async () => {
     try { const r = await post('/api/hub/preview', body());
       if (!r.ok) { $('tMsg').innerHTML = `<div class="hb-msg err">Blocked by rules: ${esc(r.error)}</div>`; return; }
@@ -480,6 +490,7 @@ function renderResearch(prefPortfolio) {
       PREVIEW_OK = true; $('tBuy').disabled = false; } catch (e) { $('tMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
   $('tBuy').onclick = async () => {
     if (!PREVIEW_OK) return;
+    if (readReasons('tR').length !== 3) { $('tMsg').innerHTML = '<div class="hb-msg err">Fill in all three reasons before buying.</div>'; return; }
     if (!confirm(`Buy ${s.ticker} in ${pf($('tPf').value).name}?`)) return;
     try { const r = await post('/api/hub/buy', body());
       $('tMsg').innerHTML = `<div class="hb-msg ok">✔ ${esc(r.action.toUpperCase())} ${esc(r.symbol)}: ${qty(r.quantity)} @ ${money(r.price, 2)} = ${money(r.amount)} · decision #${r.decision_id}
@@ -487,9 +498,9 @@ function renderResearch(prefPortfolio) {
       $('tBuy').disabled = true; PREVIEW_OK = false;
       $('tEp').onclick = () => makeEpisode(r.decision_id);
       await load(); } catch (e) { $('tMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
-  $('nGo').onclick = async () => { try { const r = await post('/api/hub/note', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, action: $('nAct').value, thesis: $('tThesis').value, conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
+  $('nGo').onclick = async () => { try { const r = await post('/api/hub/note', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, action: $('nAct').value, thesis: $('tThesis').value, reasons: readReasons('tR'), conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
       toast(`Logged ${$('nAct').value.toUpperCase()} on ${s.ticker} (decision #${r.decision_id})`); await load(); } catch (e) { toast(e.message, false); } };
-  $('wGo').onclick = async () => { try { await post('/api/hub/watchlist', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, note: $('tThesis').value.slice(0, 200), target_entry: $('tTgt').value || null});
+  $('wGo').onclick = async () => { try { await post('/api/hub/watchlist', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, note: (readReasons('tR').join(' · ') || $('tThesis').value).slice(0, 200), target_entry: $('tTgt').value || null});
       toast(`${s.ticker} added to the ${pf($('tPf').value).name} watchlist`); await load(); } catch (e) { toast(e.message, false); } };
 }
 async function runBrief() {
@@ -504,7 +515,7 @@ async function runBrief() {
 function decTable(rows, full = true) {
   if (!rows.length) return '<tbody><tr><td class="hb-muted">No decisions yet.</td></tr></tbody>';
   const color = a => ({buy: '#22c55e', add: '#22c55e', short: '#ef4444', trim: '#f59e0b', sell: '#f97316', hold: '#3b82f6', watch: '#a78bfa', avoid: '#9ca3af'})[a] || '#888';
-  return `<thead><tr><th>#</th><th>When</th><th>Portfolio</th><th>Action</th><th>Symbol</th><th class="num">Amount</th><th>Conv.</th><th>Target / Stop</th><th>By</th><th>Thesis</th><th></th></tr></thead><tbody>` + rows.map(d => {
+  return `<thead><tr><th>#</th><th>When</th><th>Portfolio</th><th>Action</th><th>Symbol</th><th class="num">Amount</th><th>Conv.</th><th>Target / Stop</th><th>By</th><th>Reasons &amp; notes</th><th></th></tr></thead><tbody>` + rows.map(d => {
     const p = pf(d.portfolio) || {short: d.portfolio, color: '#888', can_trade: false};
     const ep = d.episode_dir ? '<span class="hb-muted">🎬 made</span>' : ((d.action === 'buy' || d.action === 'add') && p.can_trade ? `<button class="hb-btn sm ghost" data-ep="${d.id}">🎬 Episode</button>` : '');
     return `<tr><td class="hb-muted">${d.id}</td><td class="hb-muted" style="white-space:nowrap">${esc(d.created_at.slice(0, 16).replace('T', ' '))}</td>
@@ -514,7 +525,7 @@ function decTable(rows, full = true) {
       <td class="num">${d.amount != null ? money(d.amount) : ''}${d.price != null ? `<div class="hb-muted">${qty(d.quantity)} @ ${money(d.price)}</div>` : ''}</td>
       <td>${d.conviction ? '●'.repeat(d.conviction) + '<span style="opacity:.25">' + '●'.repeat(5 - d.conviction) + '</span>' : ''}</td>
       <td class="hb-muted" style="white-space:nowrap">${d.target_price ? '🎯 ' + money(d.target_price) : ''}${d.stop_price ? '<br>🛑 ' + money(d.stop_price) : ''}${d.horizon ? '<br>' + esc(d.horizon) : ''}</td>
-      <td class="hb-muted">${esc(d.author_name || '')}</td><td class="hb-thesis">${esc(d.thesis)}</td><td>${ep}</td></tr>`; }).join('') + '</tbody>';
+      <td class="hb-muted">${esc(d.author_name || '')}</td><td>${whyList(d.reasons, d.thesis)}</td><td>${ep}</td></tr>`; }).join('') + '</tbody>';
 }
 function bindDecButtons(root) {
   root.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => makeEpisode(Number(b.dataset.ep)));
