@@ -32,8 +32,12 @@ COPY . .
 # Ensure ownership
 RUN chown -R appuser:appuser /app
 
-# Switch to non-root user
-USER appuser
+# The container starts as root only long enough for docker-entrypoint.sh to make
+# the data volume writable (Railway mounts volumes owned by root), then the app
+# runs as appuser via setpriv.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 EXPOSE 5000
 
