@@ -238,5 +238,11 @@ def setup():
     console.print("\nCopy [cyan].env.example[/cyan] to [cyan].env[/cyan] and fill in your API keys.")
 
 
+# Investing For Your Future channel engine: python main.py iff <command>
+from iff.cli import cli as _iff_cli  # noqa: E402
+
+cli.add_command(_iff_cli, name="iff")
+
+
 if __name__ == "__main__":
     cli()

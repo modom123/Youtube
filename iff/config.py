@@ -1,0 +1,233 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# File:     iff/config.py
+# Created:  2026-12-01 04:00 UTC
+# Updated:  2026-12-01 04:20 UTC
+# Project:  Investing For Your Future — daily YouTube channel engine
+# Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
+#           presenter character, and filesystem paths.
+# ──────────────────────────────────────────────────────────────────────────────
+"""Central configuration for the Investing For Your Future (IFF) engine.
+
+Everything that defines the *show* (portfolios, rules, look, presenter) lives
+here so it stays consistent across every daily video. Override paths and keys
+with environment variables; never hard-code secrets.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+# ── Channel ───────────────────────────────────────────────────────────────────
+CHANNEL_NAME = "Investing For Your Future"
+CHANNEL_TAGLINE = "Three real-dollar model portfolios. One new investment every day."
+INCEPTION_DATE = date(2026, 12, 1)
+STARTING_CAPITAL = 100_000.00
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.getenv("IFF_DATA_DIR", ROOT_DIR / "data" / "iff"))
+DB_PATH = Path(os.getenv("IFF_DB_PATH", DATA_DIR / "iff_ledger.db"))
+OUTPUT_DIR = Path(os.getenv("IFF_OUTPUT_DIR", ROOT_DIR / "output" / "iff"))
+ASSETS_DIR = Path(os.getenv("IFF_ASSETS_DIR", ROOT_DIR / "iff" / "assets"))
+QUEUE_FILE = Path(os.getenv("IFF_QUEUE_FILE", DATA_DIR / "pick_queue.txt"))
+
+# ── AI ────────────────────────────────────────────────────────────────────────
+CLAUDE_MODEL = os.getenv("IFF_CLAUDE_MODEL", "claude-opus-5-5")
+CLAUDE_EFFORT = os.getenv("IFF_CLAUDE_EFFORT", "high")
+
+
+def stamp(dt: datetime | None = None) -> str:
+    """Timestamp used in every output filename: YYYY-MM-DD_HHMM (UTC)."""
+    dt = dt or datetime.now(timezone.utc)
+    return dt.strftime("%Y-%m-%d_%H%M")
+
+
+def stamped(name: str, ext: str, dt: datetime | None = None) -> str:
+    """Build FILENAME_YYYY-MM-DD_HHMM.ext."""
+    return f"{name}_{stamp(dt)}.{ext.lstrip('.')}"
+
+
+# ── Portfolios ────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class PortfolioSpec:
+    key: str
+    name: str
+    short: str
+    objective: str
+    target_return: str            # annual, as shown on screen
+    target_low: float             # annual total return, decimal
+    target_high: float
+    benchmark: dict               # {"SPY": weight, "AGG": weight}
+    color: str
+    position_weight: float        # default new-position size (fraction of NAV)
+    max_position_weight: float    # cap incl. add-ons
+    min_positions: int = 26
+    max_positions: int = 50
+    sector_cap: float = 0.25
+    fit_rules: dict = field(default_factory=dict)
+    allowed_assets: tuple = ("stock", "etf")
+    risk_limits: dict = field(default_factory=dict)
+
+
+PORTFOLIOS: dict[str, PortfolioSpec] = {
+    "income": PortfolioSpec(
+        key="income",
+        name="Income Portfolio",
+        short="INCOME",
+        objective="Reliable monthly income with lower volatility.",
+        target_return="6–9% / yr, paid monthly",
+        target_low=0.06,
+        target_high=0.09,
+        benchmark={"SPY": 0.40, "AGG": 0.60},
+        color="#2BB3A3",
+        position_weight=0.030,
+        max_position_weight=0.045,
+        fit_rules={"min_yield": 0.03, "max_beta": 1.0},
+    ),
+    "growth_income": PortfolioSpec(
+        key="growth_income",
+        name="Growth & Income Portfolio",
+        short="GROWTH & INCOME",
+        objective="Dividend growers that compound — income today, growth tomorrow.",
+        target_return="10–15% / yr",
+        target_low=0.10,
+        target_high=0.15,
+        benchmark={"SPY": 0.60, "AGG": 0.40},
+        color="#F2B33D",
+        position_weight=0.030,
+        max_position_weight=0.045,
+        fit_rules={"min_yield": 0.008, "max_yield": 0.04, "min_growth": 0.04},
+    ),
+    "growth": PortfolioSpec(
+        key="growth",
+        name="Growth Portfolio",
+        short="GROWTH",
+        objective="Long-term capital appreciation from fast-growing businesses.",
+        target_return="15%+ / yr",
+        target_low=0.15,
+        target_high=0.25,
+        benchmark={"SPY": 0.90, "AGG": 0.10},
+        color="#6C8CFF",
+        position_weight=0.030,
+        max_position_weight=0.050,
+        fit_rules={"min_growth": 0.10, "max_yield": 0.02},
+    ),
+    "aggressive": PortfolioSpec(
+        key="aggressive",
+        name="Aggressive Growth Portfolio",
+        short="AGGRESSIVE",
+        objective=("High-conviction growth plus defined-risk options, USD forex "
+                   "pairs, and special situations (spin-offs, mergers, turnarounds)."),
+        target_return="20%+ / yr",
+        target_low=0.20,
+        target_high=0.40,
+        benchmark={"SPY": 1.00, "AGG": 0.00},
+        color="#FF6B4A",
+        position_weight=0.030,
+        max_position_weight=0.060,
+        sector_cap=0.35,
+        fit_rules={"min_growth": 0.20, "max_yield": 0.015, "min_beta": 1.2},
+        allowed_assets=("stock", "etf", "option", "forex"),
+        risk_limits={
+            # Options: LONG calls/puts only (max loss = premium paid).
+            "option_position_max": 0.02,     # premium per position, of NAV
+            "option_total_max": 0.25,        # all option premium at cost, of NAV
+            "option_min_days": 21,           # no lottery tickets expiring < 3 weeks
+            # Forex: unlevered, USD pairs only.
+            "forex_position_max": 0.10,      # notional per pair, of NAV
+            "forex_total_max": 0.30,
+            "special_situation_max": 0.05,
+        },
+    ),
+}
+
+BENCHMARKS = {
+    "SPY": {"name": "S&P 500 (SPY)", "color": "#9AA5B1"},
+    "AGG": {"name": "US Aggregate Bond (AGG)", "color": "#C77DFF"},
+}
+
+FRACTIONAL_SHARES = os.getenv("IFF_FRACTIONAL_SHARES", "1") == "1"
+CASH_TICKER = "^IRX"  # 13-week T-bill yield; uninvested cash accrues at this rate
+
+# ── Brand ─────────────────────────────────────────────────────────────────────
+BRAND = {
+    "bg": "#0B1F3A",          # deep navy
+    "bg2": "#132E52",
+    "panel": "#183A66",
+    "text": "#F5F7FA",
+    "muted": "#A9B7C9",
+    "gold": "#D4A73C",
+    "up": "#2EB67D",
+    "down": "#E5484D",
+    "font_regular": "DejaVuSans.ttf",
+    "font_bold": "DejaVuSans-Bold.ttf",
+}
+
+# ── Presenter (the AI character) ──────────────────────────────────────────────
+PRESENTER = {
+    "name": "Avery Stone",
+    "title": "Your Future Fund Manager",
+    "voice": os.getenv("IFF_VOICE", "en-US-AndrewNeural"),
+    "voice_rate": os.getenv("IFF_VOICE_RATE", "+0%"),
+    "look": (
+        "Warm, composed presenter in their late 30s, navy blazer over an "
+        "open-collar white shirt, small gold lapel pin shaped like a sapling, "
+        "seated at a walnut desk with a soft-lit city skyline behind them."
+    ),
+    "personality": (
+        "Calm, honest, plain-spoken. A patient teacher who tells the story "
+        "behind the business before the numbers. Never hypes, never promises. "
+        "Admits risks openly. Talks to one viewer, not a crowd."
+    ),
+    "signature_open": "Welcome back to Investing For Your Future. I'm Avery Stone.",
+    "signature_close": "Plant it today, harvest it tomorrow. I'll see you on the next pick.",
+    "rules": [
+        "Tell a story first — a moment, a founder, a turning point — then the business.",
+        "Use only the numbers in the FACT SHEET. Never invent figures.",
+        "Explain every metric in one plain-English sentence.",
+        "Always give the bear case as seriously as the bull case.",
+        "Never say 'guaranteed', 'can't lose', 'to the moon', or give personal advice.",
+        "Speak in short sentences. Write for the ear, not the eye.",
+    ],
+    # Optional lip-sync avatar backend (see iff/presenter.py)
+    "avatar_backend": os.getenv("IFF_AVATAR_BACKEND", "card"),   # card | heygen
+    "heygen_avatar_id": os.getenv("HEYGEN_AVATAR_ID", ""),
+    "heygen_voice_id": os.getenv("HEYGEN_VOICE_ID", ""),
+}
+
+# ── Show format (segment order for the daily long-form video) ─────────────────
+SEGMENTS = [
+    ("cold_open", "The Story"),
+    ("business", "The Business"),
+    ("numbers", "The Numbers"),
+    ("bull_bear", "Bull vs. Bear"),
+    ("decision", "The Decision"),
+    ("scoreboard", "The Scoreboard"),
+    ("close", "Until Tomorrow"),
+]
+
+TARGET_LONG_WORDS = (1250, 1650)   # ≈ 8.5–11 min at ~150 wpm (mid-roll ads at 8:00+)
+TARGET_SHORT_WORDS = (95, 135)     # ≈ 40–55 s
+
+# ── Compliance ────────────────────────────────────────────────────────────────
+DISCLAIMER_SPOKEN = (
+    "Quick reminder: this channel is for education and entertainment. These are "
+    "model portfolios, not personalized advice. Do your own research, and talk "
+    "to a licensed professional before you invest."
+)
+DISCLAIMER_TEXT = (
+    "DISCLAIMER: Investing For Your Future publishes model portfolios for "
+    "educational and entertainment purposes only. Nothing here is investment, "
+    "tax, or legal advice, or a recommendation to buy or sell any security. "
+    "Model portfolio results are hypothetical, do not reflect actual trading "
+    "costs or taxes, and past performance does not guarantee future results. "
+    "All investing involves risk, including loss of principal. Market data via "
+    "Yahoo Finance and may be delayed or contain errors. The presenter is an "
+    "AI-generated character; scripts are AI-assisted and human-reviewed."
+)
+BANNED_PHRASES = [
+    "guaranteed", "guarantee", "can't lose", "cannot lose", "risk-free", "risk free",
+    "to the moon", "sure thing", "you should buy", "you must buy", "get rich",
+]

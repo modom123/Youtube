@@ -1,0 +1,14 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# File:     data/iff/pick_queue.example.txt
+# Created:  2026-12-01 06:15 UTC
+# Purpose:  Example pick queue. Copy to data/iff/pick_queue.txt (or use
+#           `python -m iff queue add ...`). One pick per line, run top-down:
+#           QUERY            → auto-chosen portfolio
+#           QUERY | key      → forced portfolio (income, growth_income, growth, aggressive)
+# ──────────────────────────────────────────────────────────────────────────────
+O | income
+Microsoft | growth_income
+NVDA | growth
+SCHD | growth_income
+JEPI | income
+AAPL 2027-06-18 C 250 | aggressive

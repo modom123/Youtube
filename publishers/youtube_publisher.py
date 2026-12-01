@@ -85,8 +85,15 @@ def upload_video(
     is_short: bool = False,
     category_id: str = "22",  # People & Blogs
     notify_subscribers: bool = False,
+    contains_synthetic_media: Optional[bool] = None,
+    publish_at: Optional[str] = None,
 ) -> dict:
-    """Upload a video to YouTube. Returns the video metadata dict."""
+    """Upload a video to YouTube. Returns the video metadata dict.
+
+    contains_synthetic_media: set True for realistic AI-generated presenters/voices
+    (YouTube's altered-or-synthetic-content disclosure).
+    publish_at: RFC3339 time to auto-publish (requires privacy="private").
+    """
     youtube = _get_authenticated_service()
 
     body = {
@@ -102,6 +109,11 @@ def upload_video(
             "notifySubscribers": notify_subscribers,
         },
     }
+    if contains_synthetic_media is not None:
+        body["status"]["containsSyntheticMedia"] = bool(contains_synthetic_media)
+    if publish_at:
+        body["status"]["privacyStatus"] = "private"
+        body["status"]["publishAt"] = publish_at
 
     media = googleapiclient.http.MediaFileUpload(
         str(video_path),

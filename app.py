@@ -74,6 +74,10 @@ app.register_blueprint(monetizer_bp)
 app.register_blueprint(sales_bp)
 app.register_blueprint(hermes_bp)
 
+# Investing For Your Future — daily pick studio (/iff)
+from iff.web import iff_bp  # noqa: E402
+app.register_blueprint(iff_bp)
+
 db.init_db()
 
 from admin import load_env_from_db
