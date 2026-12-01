@@ -201,7 +201,7 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
             pm_line += " In their words: " + _fact(fs, "Manager's thesis")
     if trade:
         q = _fact(fs, "Quantity bought")
-        decision = (f"Today {name} goes into the {spec.name}. The objective there is simple: "
+        decision = (f"Today {name} goes into {spec.name}. The objective there is simple: "
                     f"{spec.objective} We invested {money(trade['amount'])}, buying {q} at "
                     f"{_fact(fs, 'Purchase price')}. That is {_fact(fs, 'Position size')} of the "
                     f"portfolio.")
@@ -209,12 +209,12 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
             decision += (f" The most we can lose is the premium. Breakeven is "
                          f"{_fact(fs, 'Breakeven')} by {_fact(fs, 'Contract') or 'expiration'}.")
     else:
-        decision = f"{name} fits the {spec.name}. Today is a research-only episode, no trade."
+        decision = f"{name} fits {spec.name}. Today is a research-only episode, no trade."
     decision += pm_line
 
     board_lines = []
     for b in scoreboard:
-        line = (f"The {b['name']} is worth {money(b['nav'])}, {pct(b['return'], 2, True)} since "
+        line = (f"{b['name']} is worth {money(b['nav'])}, {pct(b['return'], 2, True)} since "
                 f"launch")
         if b.get("benchmark_return") is not None:
             line += f", against {pct(b['benchmark_return'], 2, True)} for its benchmark"
@@ -257,7 +257,7 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
                 for k, t in segs]
     shorts = [
         ShortScript(title=f"The story behind {tk}"[:70],
-                    narration=f"{first} {rest} That is why {tk} just joined our {spec.name}. "
+                    narration=f"{first} {rest} That is why {tk} just joined {spec.name}. "
                               "Full breakdown on the channel. {config.DISCLAIMER_SHORT_SPOKEN}",
                     on_screen=[short_name(name).title(), spec.short]),
         ShortScript(title=f"{tk}: today's pick for the {spec.short} portfolio"[:70],
@@ -265,8 +265,8 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
                     on_screen=["Today's pick", "TODAY'S PICK"]),
     ]
     return VideoScript(
-        title=f"{name} ({tk}) joins our {spec.name} | Pick of the Day"[:100],
-        description=(f"Today's pick is {name} ({tk}) for the {spec.name} ({spec.target_return}). "
+        title=f"{name} ({tk}) joins {spec.name} | Pick of the Day"[:100],
+        description=(f"Today's pick is {name} ({tk}) for {spec.name} ({spec.target_return}). "
                      f"{first} We go through the story, the business, the numbers, the bull and "
                      "bear case, the exact trade, and the live scoreboard for all four "
                      "portfolios against the S&P 500 and the bond market."),

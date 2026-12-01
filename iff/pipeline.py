@@ -404,7 +404,7 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
         hold = sorted(led.holdings(b["key"]), key=lambda h: -h["unrealized_pct"])
         best = hold[0] if hold else None
         worst = hold[-1] if len(hold) > 1 else None
-        txt = (f"The {b['name']} is worth {money(b['nav'])}, {pct(b['return'], 2, True)} since "
+        txt = (f"{b['name']} is worth {money(b['nav'])}, {pct(b['return'], 2, True)} since "
                f"launch")
         if b.get("benchmark_return") is not None:
             txt += f", versus {pct(b['benchmark_return'], 2, True)} for its benchmark"
@@ -454,7 +454,10 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
     slides.thumbnail(thumb, headline="WEEKLY SCOREBOARD", subtext=f"{lead['short']} LEADS",
                      ticker="WEEK", portfolio_short="ALL", portfolio_color=config.BRAND["gold"],
                      change_text=pct(lead["return"], 1, True))
+    desc_path = job / config.stamped("WEEKLY_description", "txt")
+    desc_path.write_text(desc)
     manifest = {"video": str(mp4), "captions": str(srt), "thumbnail": str(thumb), "title": title,
+                "description": str(desc_path), "job_dir": str(job),
                 "duration_seconds": round(info["duration"], 1), "published": {}}
     if publish:
         from publishers.youtube_publisher import upload_video
@@ -463,7 +466,6 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
                                              "model portfolio", "S&P 500"], thumbnail_path=thumb,
                                              privacy=privacy, category_id=flags["category_id"],
                                              contains_synthetic_media=True)
-    (job / config.stamped("WEEKLY_description", "txt")).write_text(desc)
     (job / config.stamped("WEEKLY_manifest", "json")).write_text(json.dumps(manifest, indent=2))
     _say(f"weekly review → {job}")
     return manifest

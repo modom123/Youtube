@@ -234,34 +234,36 @@ def queue():
 @click.argument("query", nargs=-1, required=True)
 @click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE)
 def queue_add(query, portfolio):
-    config.QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    line = " ".join(query) + (f" | {portfolio}" if portfolio else "")
-    with open(config.QUEUE_FILE, "a") as f:
-        f.write(line + "\n")
-    console.print(f"queued: {line}")
+    from iff.schedule import Autopilot
+    Autopilot(_ledger()).enqueue(" ".join(query), portfolio, added_by="CLI")
+    console.print(f"queued: {' '.join(query)}{f' → {portfolio}' if portfolio else ''}")
 
 
 @queue.command("list")
 def queue_list():
-    if not config.QUEUE_FILE.exists():
+    from iff.schedule import Autopilot
+    items = Autopilot(_ledger()).queue()
+    for i, it in enumerate(items, 1):
+        console.print(f"{i}. {it['query']}{' → ' + it['portfolio'] if it['portfolio'] else ''}")
+    if not items:
         console.print("(empty)")
-        return
-    console.print(config.QUEUE_FILE.read_text() or "(empty)")
 
 
 @queue.command("run")
 @click.option("--publish", is_flag=True)
 @click.option("--privacy", type=click.Choice(["private", "unlisted", "public"]), default="private")
 def queue_run(publish, privacy):
-    """Pop the next queued pick and produce today's episode (use from cron)."""
-    from iff.pipeline import pop_queue, run_pick
-    item = pop_queue()
+    """Pop the next queued pick and produce an episode now (prefer `daily`)."""
+    from iff.pipeline import run_pick
+    from iff.schedule import Autopilot
+    ap = Autopilot(_ledger())
+    ap.import_queue_file()
+    item = ap._pop()
     if not item:
         console.print("[yellow]Queue empty — running auto-update only[/yellow]")
-        _ledger().mark()
+        ap.ledger.mark()
         return
-    q, pk = item
-    run_pick(q, portfolio=pk, publish=publish, privacy=privacy)
+    run_pick(item["query"], portfolio=item["portfolio"], publish=publish, privacy=privacy)
 
 
 def qty_fmt(q: float) -> str:
@@ -448,6 +450,56 @@ def manager(portfolio, name, email, title):
     """Assign a portfolio manager."""
     hub, _ = _admin_hub()
     console.print(hub.set_manager(portfolio, name, email, title))
+
+
+@cli.command()
+@click.option("--force", is_flag=True, help="Run even if today's run already happened")
+@click.option("--no-publish", is_flag=True, help="Render only, don't upload")
+@click.option("--scheduled", is_flag=True, hidden=True)
+def daily(force, no_publish, scheduled):
+    """Today's autopilot run: update → pick → render → schedule uploads (once per day)."""
+    from iff.schedule import Autopilot
+    ap = Autopilot(_ledger())
+    r = ap.run_daily(force=force, publish=False if no_publish else None)
+    console.print(f"[bold]{r['status']}[/bold] {r['day']}")
+    for k in ("pick", "episode", "upload", "weekly", "error"):
+        if r.get(k):
+            console.print(f"  {k}: {r[k]}")
+    if r["status"] == "failed":
+        sys.exit(1)
+
+
+@cli.command()
+@click.option("--enable/--disable", default=None, help="Master switch for the daily run")
+@click.option("--auto-publish/--no-auto-publish", default=None)
+@click.option("--privacy", type=click.Choice(["public", "unlisted", "private"]))
+@click.option("--run-time", help="HH:MM New York time")
+@click.option("--episode-time", help="HH:MM")
+@click.option("--short-times", help="Comma list, e.g. 08:00,12:00,15:00")
+def schedule(enable, auto_publish, privacy, run_time, episode_time, short_times):
+    """Show or change the daily posting schedule."""
+    from iff import youtube
+    from iff.schedule import Autopilot
+    ap = Autopilot(_ledger())
+    ch = {k: v for k, v in {"enabled": enable, "auto_publish": auto_publish,
+                            "privacy": privacy, "run_time": run_time,
+                            "episode_time": episode_time}.items() if v is not None}
+    if short_times:
+        ch["short_times"] = [t.strip() for t in short_times.split(",")]
+    s = ap.update_settings(**ch) if ch else ap.settings()
+    console.print(s)
+    p = ap.plan()
+    console.print(f"Next run {p['run_at']:%a %b %d %H:%M %Z} · episode live {p['episode_at']:%a %H:%M}"
+                  f" · Shorts {', '.join(f'{t:%a %H:%M}' for t in p['short_times'])}")
+    console.print(f"Next pick: {ap.next_pick_preview()}")
+    console.print(f"Channel: {youtube.status()}")
+
+
+@queue.command("import")
+def queue_import():
+    """Move lines from data/iff/pick_queue.txt into the autopilot queue."""
+    from iff.schedule import Autopilot
+    console.print(f"imported {Autopilot(_ledger()).import_queue_file()} picks")
 
 
 @cli.command()

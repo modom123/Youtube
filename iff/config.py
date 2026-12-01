@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/config.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-01 10:30 UTC
+# Updated:  2026-12-01 11:00 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
 #           presenter character, and filesystem paths.
@@ -27,11 +27,34 @@ STARTING_CAPITAL = 100_000.00
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("IFF_DATA_DIR", ROOT_DIR / "data" / "iff"))
+# On Render the app's persistent disk is DATA_DIR=/data; the ledger (the channel's
+# track record) and renders must live there, never inside the container.
+_APP_DATA = os.getenv("DATA_DIR")
+DATA_DIR = Path(os.getenv("IFF_DATA_DIR") or
+                (Path(_APP_DATA) / "iff" if _APP_DATA else ROOT_DIR / "data" / "iff"))
 DB_PATH = Path(os.getenv("IFF_DB_PATH", DATA_DIR / "iff_ledger.db"))
-OUTPUT_DIR = Path(os.getenv("IFF_OUTPUT_DIR", ROOT_DIR / "output" / "iff"))
+OUTPUT_DIR = Path(os.getenv("IFF_OUTPUT_DIR") or
+                  (Path(_APP_DATA) / "output" / "iff" if _APP_DATA else
+                   ROOT_DIR / "output" / "iff"))
 ASSETS_DIR = Path(os.getenv("IFF_ASSETS_DIR", ROOT_DIR / "iff" / "assets"))
 QUEUE_FILE = Path(os.getenv("IFF_QUEUE_FILE", DATA_DIR / "pick_queue.txt"))
+
+# ── YouTube channel & daily schedule ──────────────────────────────────────────
+YOUTUBE_CHANNEL_HANDLE = os.getenv("IFF_YOUTUBE_CHANNEL", "@investingforthefuture2050")
+SCHEDULE_TZ = os.getenv("IFF_SCHEDULE_TZ", "America/New_York")
+# Defaults; editable in Investment Hub → Publishing (stored in the ledger DB).
+SCHEDULE_DEFAULTS = {
+    "enabled": False,               # master switch for the automatic daily run
+    "auto_publish": False,          # upload to YouTube (False = render only)
+    "privacy": "public",            # public → scheduled with publishAt; or unlisted/private
+    "run_time": "16:45",            # after the US close, so prices are final
+    "episode_time": "18:00",        # long-form goes live (same day)
+    "short_times": ["08:00", "12:00", "15:00"],   # Shorts go live (next day if before run)
+    "days": [0, 1, 2, 3, 4, 5, 6],  # Mon=0 … Sun=6
+    "weekly_day": 5,                # Saturday: weekly scoreboard review
+    "weekly_time": "10:00",
+    "upload_captions": True,
+}
 
 # ── AI ────────────────────────────────────────────────────────────────────────
 CLAUDE_MODEL = os.getenv("IFF_CLAUDE_MODEL", "claude-opus-5-5")

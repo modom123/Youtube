@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/hub_web.py
 # Created:  2026-12-01 07:15 UTC
-# Updated:  2026-12-01 08:15 UTC
+# Updated:  2026-12-01 11:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Investment Hub web API + page (/hub): portfolios, managers, ticker
 #           lookup & research, trade tickets (preview → buy/sell), decision
@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import os
 from pathlib import Path
 
 from flask import Blueprint, Response, jsonify, render_template, request
@@ -335,3 +336,90 @@ def episode():
     def done(manifest):
         hub.attach_episode(dec["id"], str(Path(manifest["job_dir"])))
     return jsonify({"job_id": start_job(dec["symbol"], params, on_done=done)})
+
+
+# ── Publishing autopilot ──────────────────────────────────────────────────────
+QUOTA = {"videos.insert": 1600, "thumbnails.set": 50, "captions.insert": 400}
+
+
+def _autopilot():
+    from iff.schedule import Autopilot
+    return Autopilot(_ledger())
+
+
+@hub_bp.route("/api/hub/autopilot")
+@staff_only
+def autopilot_view():
+    from iff import youtube
+    ap = _autopilot()
+    s = ap.settings()
+    p = ap.plan()
+    n_shorts = len(s["short_times"])
+    daily_units = QUOTA["videos.insert"] * (1 + n_shorts) + QUOTA["thumbnails.set"] + \
+        (QUOTA["captions.insert"] if s["upload_captions"] else 0)
+    weekly_units = QUOTA["videos.insert"] + QUOTA["thumbnails.set"]
+    return jsonify({
+        "settings": s, "tz": config.SCHEDULE_TZ, "channel": youtube.status(),
+        "plan": {k: (v.isoformat() if hasattr(v, "isoformat") else
+                     [x.isoformat() for x in v] if isinstance(v, list) else v)
+                 for k, v in p.items()},
+        "next_pick": ap.next_pick_preview(), "queue": ap.queue(), "runs": ap.runs(30),
+        "quota": {"daily_units": daily_units, "weekly_extra": weekly_units, "limit": 10_000},
+        "scheduler_running": os.getenv("IFF_SCHEDULER", "0") == "1",
+    })
+
+
+@hub_bp.route("/api/hub/autopilot/settings", methods=["POST"])
+@staff_only
+def autopilot_settings():
+    if not actor_from_user().is_admin:
+        return jsonify({"error": "Only an admin can change the publishing schedule"}), 403
+    try:
+        return jsonify(_autopilot().update_settings(**_payload()))
+    except (ValueError, TypeError) as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@hub_bp.route("/api/hub/queue", methods=["POST", "DELETE"])
+@staff_only
+def queue_edit():
+    d = _payload()
+    ap = _autopilot()
+    actor = actor_from_user()
+    try:
+        if request.method == "DELETE":
+            ap.dequeue(int(d["id"]))
+        elif d.get("move"):
+            ap.move(int(d["id"]), int(d["move"]))
+        else:
+            pk = d.get("portfolio") or None
+            if pk:
+                pk = config.portfolio_key(pk)
+                _hub().require(actor, pk)           # managers queue only for their portfolio
+            elif not actor.is_admin:
+                return jsonify({"error": "Choose your portfolio for this pick"}), 400
+            ap.enqueue(d.get("query", ""), pk, d.get("thesis", ""), added_by=actor.name)
+    except (KeyError, ValueError) as e:
+        return jsonify({"error": str(e).strip("'\"")}), 400
+    except HubError as e:
+        return _err(e)
+    return jsonify({"queue": ap.queue()})
+
+
+@hub_bp.route("/api/hub/autopilot/run", methods=["POST"])
+@staff_only
+def autopilot_run():
+    """Start today's run now (admin). Runs in a separate process."""
+    import subprocess
+    import sys
+    if not actor_from_user().is_admin:
+        return jsonify({"error": "Only an admin can start a run"}), 403
+    d = _payload()
+    args = [sys.executable, "-m", "iff", "daily"]
+    if d.get("force"):
+        args.append("--force")
+    if not d.get("publish", True):
+        args.append("--no-publish")
+    subprocess.Popen(args, cwd=str(config.ROOT_DIR), stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return jsonify({"started": True})

@@ -87,14 +87,17 @@ def upload_video(
     notify_subscribers: bool = False,
     contains_synthetic_media: Optional[bool] = None,
     publish_at: Optional[str] = None,
+    service=None,
 ) -> dict:
     """Upload a video to YouTube. Returns the video metadata dict.
 
     contains_synthetic_media: set True for realistic AI-generated presenters/voices
     (YouTube's altered-or-synthetic-content disclosure).
     publish_at: RFC3339 time to auto-publish (requires privacy="private").
+    service: an authenticated YouTube client (e.g. from a channel connected in the
+    dashboard); defaults to the local token-file flow.
     """
-    youtube = _get_authenticated_service()
+    youtube = service or _get_authenticated_service()
 
     body = {
         "snippet": {

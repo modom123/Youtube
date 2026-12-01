@@ -1,7 +1,7 @@
 {# ─────────────────────────────────────────────────────────────────────────────
    File:     templates/iff_hub.html
    Created:  2026-12-01 07:20 UTC
-   Updated:  2026-12-01 09:40 UTC
+   Updated:  2026-12-01 11:30 UTC
    Project:  Investing For Your Future — daily YouTube channel engine
    Purpose:  Investment Hub: 4 portfolios & managers, research, trade tickets,
              decision log, watchlists, decision → episode.
@@ -73,6 +73,7 @@
     <button class="hb-tab" data-tab="portfolio">Portfolio</button>
     <button class="hb-tab" data-tab="research">Research &amp; Trade</button>
     <button class="hb-tab" data-tab="decisions">Decision Log</button>
+    <button class="hb-tab" data-tab="publishing">Publishing</button>
     <button class="hb-tab" data-tab="managers">Managers</button>
   </div>
 
@@ -135,6 +136,21 @@
       <a class="hb-btn ghost" href="/api/hub/decisions.csv">⬇ Export CSV</a>
     </div>
     <div class="hb-card"><div class="hb-table-wrap"><table class="hb-table" id="decTbl"></table></div></div>
+  </section>
+
+  <!-- PUBLISHING -->
+  <section class="hb-pane" id="pane-publishing">
+    <div class="hb-grid2">
+      <div class="hb-card"><h3>Daily autopilot</h3><div id="apSettings"></div></div>
+      <div class="hb-card"><h3>YouTube channel</h3><div id="apChannel"></div>
+        <h3 style="margin-top:16px">Today's plan</h3><div id="apPlan"></div></div>
+    </div>
+    <div class="hb-grid2" style="margin-top:16px">
+      <div class="hb-card"><h3>Pick queue <span class="hb-muted">— used when no manager decision is waiting</span></h3>
+        <div class="hb-row"><input id="qQuery" placeholder="Ticker, name, AUD/JPY, gold…" style="flex:1"><select id="qPf"></select><button class="hb-btn" id="qAdd">Add</button></div>
+        <div class="hb-table-wrap"><table class="hb-table" id="qTbl"></table></div></div>
+      <div class="hb-card"><h3>Run history</h3><div class="hb-table-wrap"><table class="hb-table" id="runTbl"></table></div></div>
+    </div>
   </section>
 
   <!-- MANAGERS -->
@@ -212,7 +228,7 @@ function showTab(t) {
 // ── overview ─────────────────────────────────────────────────────────────
 async function load() {
   OV = await api('/api/hub/overview');
-  renderOverview(); renderPfSelect(); renderPortfolio(); renderDecisions(); renderManagers();
+  renderOverview(); renderPfSelect(); renderPortfolio(); renderDecisions(); renderManagers(); loadPublishing();
 }
 function renderOverview() {
   $('pcards').innerHTML = OV.portfolios.map(p => {
@@ -521,6 +537,72 @@ async function makeEpisode(id) {
       if (j.status === 'error') { toast('Episode failed: ' + j.error, false); return; }
       setTimeout(poll, 4000); }; poll();
   } catch (e) { toast(e.message, false); }
+}
+
+// ── publishing ───────────────────────────────────────────────────────────
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+let AP_TZ = 'America/New_York';
+const fmtT = iso => { if (!iso) return '—'; try { return new Date(iso).toLocaleString(undefined, {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: AP_TZ, timeZoneName: 'short'}); } catch (e) { return iso; } };
+async function loadPublishing() {
+  let A; try { A = await api('/api/hub/autopilot'); } catch (e) { $('apSettings').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; return; }
+  AP_TZ = A.tz || AP_TZ;
+  const s = A.settings, admin = OV.me.is_admin, dis = admin ? '' : 'disabled';
+  $('apSettings').innerHTML = `
+    ${A.scheduler_running ? '' : '<div class="hb-msg err">The background scheduler is not running on this server (set IFF_SCHEDULER=1). Runs only happen when started manually.</div>'}
+    <div class="hb-row" style="margin-top:10px"><label class="inline"><input type="checkbox" id="sEn" ${s.enabled ? 'checked' : ''} ${dis}> <b>Run automatically every day</b></label></div>
+    <div class="hb-row"><label class="inline"><input type="checkbox" id="sPub" ${s.auto_publish ? 'checked' : ''} ${dis}> Upload to YouTube (off = render only, for review)</label></div>
+    <div class="hb-row"><label class="inline">Visibility <select id="sPriv" ${dis}>${['public', 'unlisted', 'private'].map(v => `<option ${v === s.privacy ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <span class="hb-muted">public = scheduled to go live at the times below</span></div>
+    <div class="hb-row"><label class="inline">Produce at <input id="sRun" type="time" value="${esc(s.run_time)}" ${dis}></label>
+      <label class="inline">Episode live <input id="sEp" type="time" value="${esc(s.episode_time)}" ${dis}></label></div>
+    <div class="hb-row"><label class="inline">Shorts live ${s.short_times.map((t, i) => `<input class="sSh" type="time" value="${esc(t)}" ${dis}>`).join(' ')}</label></div>
+    <div class="hb-row">${DAYS.map((d, i) => `<label class="inline"><input type="checkbox" class="sDay" value="${i}" ${s.days.includes(i) ? 'checked' : ''} ${dis}>${d}</label>`).join('')}</div>
+    <div class="hb-row"><label class="inline">Weekly review <select id="sWk" ${dis}><option value="-1">off</option>${DAYS.map((d, i) => `<option value="${i}" ${s.weekly_day === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+      <label class="inline">at <input id="sWkT" type="time" value="${esc(s.weekly_time)}" ${dis}></label>
+      <label class="inline"><input type="checkbox" id="sCap" ${s.upload_captions ? 'checked' : ''} ${dis}> Upload captions</label></div>
+    <div class="hb-muted">Times are ${esc(A.tz)}. YouTube API quota: ≈${A.quota.daily_units.toLocaleString()} units/day (+${A.quota.weekly_extra.toLocaleString()} on the weekly day) of the default ${A.quota.limit.toLocaleString()}.</div>
+    ${admin ? `<div class="hb-row" style="margin-top:12px"><button class="hb-btn" id="sSave">Save schedule</button><button class="hb-btn ghost" id="sRunNow">Run today now</button><button class="hb-btn ghost" id="sRender">Render only (no upload)</button></div>` : ''}`;
+  const ch = A.channel;
+  $('apChannel').innerHTML = ch.connected
+    ? `<div class="hb-msg ok">✔ Connected: <b>${esc(ch.account)}</b> (${esc(ch.handle)}) · ${Number(ch.subscribers || 0).toLocaleString()} subscribers</div>`
+    : `<div class="hb-msg err">${esc(ch.message)}</div>${ch.client_configured ? '<a class="hb-btn" href="/oauth/youtube/start?next=/hub" style="display:inline-block;margin-top:10px">Connect YouTube</a>' : '<div class="hb-muted" style="margin-top:8px">YOUTUBE_CLIENT_ID / SECRET are not set on the server yet.</div>'}`;
+  const np = A.next_pick, p = A.plan;
+  $('apPlan').innerHTML = `<table class="hb-table">
+    <tr><td>Runs today</td><td>${p.runs_today && s.enabled ? '✅ ' + fmtT(p.run_at) : '— (' + (s.enabled ? 'not a run day' : 'autopilot off') + ')'}</td></tr>
+    <tr><td>Next pick</td><td>${np.source === 'decision' ? `<b>${esc(np.symbol)}</b> — manager decision #${np.decision_id} (${esc(np.by)})` : np.source === 'queue' ? `<b>${esc(np.symbol)}</b> — from the queue` : '<span class="down">Nothing waiting — add to the queue or make a Hub decision</span>'}</td></tr>
+    <tr><td>Episode live</td><td>${fmtT(p.episode_at)}</td></tr>
+    <tr><td>Shorts live</td><td>${p.short_times.map(fmtT).join('<br>')}</td></tr>
+    ${p.weekly_at ? `<tr><td>Weekly review</td><td>${fmtT(p.weekly_at)}</td></tr>` : ''}</table>`;
+  const pfOpts = OV.portfolios.filter(x => OV.me.portfolios.includes(x.key)).map(x => `<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('');
+  $('qPf').innerHTML = (admin ? '<option value="">Auto-choose</option>' : '') + pfOpts;
+  $('qTbl').innerHTML = A.queue.length ? '<tbody>' + A.queue.map((q, i) => `<tr><td class="hb-muted">${i + 1}</td><td><b>${esc(q.query)}</b><div class="hb-muted">${esc(q.portfolio ? (pf(q.portfolio) || {}).name || q.portfolio : 'auto')} · ${esc(q.added_by || '')}</div></td>
+      <td style="white-space:nowrap"><button class="hb-btn sm ghost" data-qmove="${q.id}" data-dir="-1">↑</button><button class="hb-btn sm ghost" data-qmove="${q.id}" data-dir="1">↓</button><button class="hb-btn sm ghost" data-qdel="${q.id}">✕</button></td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">Empty.</td></tr></tbody>';
+  const badge = st => ({done: 'up', failed: 'down'})[st] || '';
+  $('runTbl').innerHTML = A.runs.length ? '<thead><tr><th>Day</th><th>Status</th><th>Pick</th><th>Upload</th></tr></thead><tbody>' + A.runs.map(r => {
+    const d = r.detail || {}, up = d.upload || {};
+    const upTxt = up.episode ? `<a href="${esc(up.episode.url)}" target="_blank" rel="noopener">episode</a>${(up.shorts || []).map((x, i) => ` · <a href="${esc(x.url || x.short_url)}" target="_blank" rel="noopener">short ${i + 1}</a>`).join('')}` : esc(up.skipped || (d.publish ? '' : 'render only'));
+    return `<tr><td>${esc(r.run_date)}</td><td class="${badge(r.status)}">${esc(r.status)}${d.error ? `<div class="hb-muted">${esc(d.error).slice(0, 160)}</div>` : ''}</td>
+      <td>${d.pick && d.pick.symbol ? esc(d.pick.symbol) : '<span class="hb-muted">' + esc((d.pick || {}).note || '—') + '</span>'}${d.episode ? `<div class="hb-muted">${esc(d.episode.title || '')}</div>` : ''}</td><td>${upTxt}</td></tr>`; }).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">No runs yet.</td></tr></tbody>';
+  if (admin) {
+    $('sSave').onclick = async () => {
+      const body = {enabled: $('sEn').checked, auto_publish: $('sPub').checked, privacy: $('sPriv').value, run_time: $('sRun').value, episode_time: $('sEp').value,
+        short_times: [...document.querySelectorAll('.sSh')].map(x => x.value).filter(Boolean), days: [...document.querySelectorAll('.sDay')].filter(x => x.checked).map(x => Number(x.value)),
+        weekly_day: Number($('sWk').value), weekly_time: $('sWkT').value, upload_captions: $('sCap').checked};
+      if (body.auto_publish && !ch.connected) { toast('Connect the YouTube channel first', false); return; }
+      try { await post('/api/hub/autopilot/settings', body); toast('Schedule saved'); loadPublishing(); } catch (e) { toast(e.message, false); } };
+    const run = async publish => {
+      const ranToday = A.runs.find(r => r.run_date === p.day);
+      let force = false;
+      if (ranToday) { if (!confirm(`Today's run already ${ranToday.status}. Run again? (may post a second episode)`)) return; force = true; }
+      else if (!confirm(publish ? 'Run today now and upload per the schedule?' : 'Render today now without uploading?')) return;
+      try { await post('/api/hub/autopilot/run', {force, publish}); toast('Started — refresh in a few minutes to see the result'); } catch (e) { toast(e.message, false); } };
+    $('sRunNow').onclick = () => run(true); $('sRender').onclick = () => run(false);
+  }
+  $('qAdd').onclick = async () => { try { await post('/api/hub/queue', {query: $('qQuery').value, portfolio: $('qPf').value}); $('qQuery').value = ''; loadPublishing(); } catch (e) { toast(e.message, false); } };
+  document.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { try { await post('/api/hub/queue', {id: Number(b.dataset.qdel)}, 'DELETE'); loadPublishing(); } catch (e) { toast(e.message, false); } });
+  document.querySelectorAll('[data-qmove]').forEach(b => b.onclick = async () => { try { await post('/api/hub/queue', {id: Number(b.dataset.qmove), move: Number(b.dataset.dir)}); loadPublishing(); } catch (e) { toast(e.message, false); } });
 }
 
 // ── managers ─────────────────────────────────────────────────────────────

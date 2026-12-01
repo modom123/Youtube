@@ -79,6 +79,9 @@ from iff.web import iff_bp  # noqa: E402
 from iff.hub_web import hub_bp  # noqa: E402
 app.register_blueprint(iff_bp)
 app.register_blueprint(hub_bp)
+# Daily YouTube autopilot (Investment Hub → Publishing). Enabled with IFF_SCHEDULER=1.
+from iff.schedule import start_background_scheduler  # noqa: E402
+start_background_scheduler()
 
 db.init_db()
 
@@ -1452,6 +1455,8 @@ def oauth_youtube_start():
     )
     auth_url, state = flow.authorization_url(prompt="consent", access_type="offline")
     session["youtube_state"] = state
+    nxt = request.args.get("next", "")
+    session["youtube_next"] = nxt if nxt.startswith("/") and not nxt.startswith("//") else ""
     return redirect(auth_url)
 
 
@@ -1490,7 +1495,7 @@ def oauth_youtube_callback():
         followers=int(stats.get("subscriberCount", 0)),
         user_id=current_user.id,
     )
-    return redirect("/accounts?connected=youtube")
+    return redirect(session.pop("youtube_next", "") or "/accounts?connected=youtube")
 
 
 @app.route("/oauth/tiktok/start")
