@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/pipeline.py
 # Created:  2026-12-01 05:25 UTC
-# Updated:  2026-12-01 05:25 UTC
+# Updated:  2026-12-01 08:20 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  End-to-end daily episode: ticker → data → portfolio decision →
 #           trade → script → compliance → charts → voice → video + Shorts +
@@ -61,7 +61,11 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
              render: bool = True, make_shorts: bool = True, publish: bool = False,
              privacy: str = "private", publish_at: Optional[str] = None,
              force_template: bool = False, allow_unverified: bool = False,
-             ledger: Optional[Ledger] = None, out_root: Optional[Path] = None) -> dict:
+             ledger: Optional[Ledger] = None, out_root: Optional[Path] = None,
+             decision: Optional[dict] = None, manager: Optional[dict] = None,
+             snapshot: Optional[md.Snapshot] = None, leverage: float = 1.0) -> dict:
+    """Produce one episode. With `decision` (an Investment Hub decision row), the trade is
+    already booked: the episode presents that decision and credits the manager."""
     ts = config.stamp()
     led = ledger or Ledger()
     led.init_portfolios()
@@ -72,7 +76,7 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
         log.warning("mark failed (continuing): %s", e)
 
     _say(f"fetching market data for {query!r}…")
-    snap = md.get_any_snapshot(query)
+    snap = snapshot or md.get_any_snapshot(query)
     at = md.asset_type_of(snap)
     fits = rules.score_fit(snap)
     if portfolio:
@@ -88,49 +92,93 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
 
     trade_info = None
     today_iso = datetime.now(timezone.utc).date().isoformat()
+    if decision is not None:
+        trade = False
+        if decision.get("action") in ("buy", "add", "short") and decision.get("amount"):
+            from iff.ledger import exposure
+            pos = led.find_open(key, snap.ticker)
+            nav = led.nav(key)
+            trade_info = {"amount": decision["amount"], "quantity": decision["quantity"],
+                          "price": decision["price"],
+                          "weight": (exposure(pos) / nav) if pos and nav else None,
+                          "added_to_existing": decision["action"] == "add",
+                          "direction": (pos or {}).get("direction") or 1, "portfolio": key,
+                          "leverage": (pos or {}).get("leverage") or 1}
     if trade and any(t["symbol"] == snap.ticker and t["side"] == "buy" and
                      t["trade_date"] == today_iso for t in led.trades(key, 50)):
         _say(f"{snap.ticker} was already bought in {spec.name} today — rendering without a new trade")
         trade = False
         prev = led.find_open(key, snap.ticker)
         if prev:
-            from iff.ledger import position_value
+            from iff.ledger import exposure
             nav = led.nav(key)
             trade_info = {"amount": prev["cost_basis"], "quantity": prev["quantity"],
                           "price": prev["entry_price"],
-                          "weight": position_value(prev, None) / nav if nav else None,
+                          "weight": exposure(prev) / nav if nav else None,
                           "added_to_existing": False, "direction": prev["direction"] or 1,
                           "portfolio": key}
     if trade:
-        amt = amount or rules.size_position(led, key, snap, tag=tag)
+        amt = amount or rules.size_position(led, key, snap, tag=tag, direction=direction,
+                                            leverage=leverage)
         if amt <= 0:
             raise PipelineError(f"No room/cash to add {snap.ticker} to {spec.name}")
-        x = snap.extra or {}
-        opt = ({"underlying": x["underlying"], "option_type": x["option_type"],
-                "strike": x["strike"], "expiry": x["expiry"]} if at == "option" else None)
-        res = led.buy(key, symbol=snap.ticker, name=snap.name, asset_type=at, price=snap.price,
-                      amount=amt, sector=snap.sector, tag=tag, thesis=thesis,
-                      direction=direction, option=opt)
+        res = led.buy(key, symbol=snap.ticker, name=snap.name, price=snap.price, amount=amt,
+                      sector=snap.sector, tag=tag, thesis=thesis, direction=direction,
+                      leverage=leverage, **md.order_kwargs(snap))
         nav = led.nav(key)
         pos = led.find_open(key, snap.ticker)
-        from iff.ledger import position_value
+        from iff.ledger import exposure
         trade_info = {"amount": res.amount, "quantity": res.quantity, "price": res.price,
-                      "weight": position_value(pos, None) / nav if nav else None,
+                      "weight": exposure(pos) / nav if nav else None,
                       "added_to_existing": res.added_to_existing, "direction": direction,
-                      "portfolio": key}
+                      "portfolio": key, "leverage": pos.get("leverage") or 1}
         _say(f"booked: {res.quantity:g} @ {money(res.price)} = {money(res.amount)}")
+        # Every trade goes in the Investment Hub decision log, whoever placed it.
+        try:
+            from iff.hub import Hub
+            hub = Hub(led)
+            short = direction == -1 and at in ("stock", "etf")
+            did = hub._insert_decision(
+                portfolio=key, symbol=snap.ticker, name=snap.name,
+                action="add" if res.added_to_existing else ("short" if short else "buy"),
+                status="executed",
+                thesis=thesis or ("Studio pick — rules-engine fit: " +
+                                  ("; ".join(chosen.reasons) or "manual portfolio choice")),
+                quantity=res.quantity, price=res.price, amount=res.amount,
+                trade_id=led.last_trade_id(), author_name="Studio (daily pick)",
+                author_email="", created_at=datetime.now(timezone.utc).isoformat(
+                    timespec="seconds"))
+            trade_info["decision_id"] = did
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not log decision: %s", e)
 
     board = led.scoreboard()
-    fs = build_fact_sheet(snap, key, trade_info, board, chosen.reasons, led.pick_count())
+    fs = build_fact_sheet(snap, key, trade_info, board, chosen.reasons, led.pick_count(),
+                          fx_rates={c: v["rate"] for c, v in led.fx_rates().items()})
+    if manager and manager.get("name") and manager["name"] != "Unassigned":
+        fs.add("Portfolio manager", f"{manager['name']}, {manager.get('title') or 'Portfolio Manager'}")
+    if decision:
+        fs.add("Manager's decision", decision["action"].upper())
+        fs.add("Manager's thesis", decision.get("thesis", ""))
+        if decision.get("conviction"):
+            fs.add("Manager's conviction", f"{decision['conviction']} out of 5")
+        if decision.get("target_price"):
+            fs.add("Manager's price target", money(decision["target_price"]))
+        if decision.get("stop_price"):
+            fs.add("Manager's stop / exit level", money(decision["stop_price"]))
+        if decision.get("horizon"):
+            fs.add("Manager's time horizon", decision["horizon"])
     today = datetime.now(timezone.utc).strftime("%A, %B %d, %Y")
 
     _say("writing script…")
     script, writer = write_script(fs, snap.summary, today, trade_info, board, force_template)
+    fixes = compliance.enforce_disclaimers(script)
     report = _check_script(script, fs)
     if not report.ok and writer == "claude":
         _say(f"{report.summary()} — asking for a revision")
         script, writer = write_script(fs, snap.summary, today, trade_info, board,
                                       force_template, feedback=report.summary())
+        fixes = compliance.enforce_disclaimers(script)
         report = _check_script(script, fs)
     _say(report.summary())
 
@@ -143,7 +191,8 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
         "query": query, "ticker": snap.ticker, "name": snap.name, "asset_type": at,
         "portfolio": key, "fit": {"score": chosen.score, "reasons": chosen.reasons},
         "trade": trade_info, "writer": writer, "compliance": report.summary(),
-        "compliance_ok": report.ok, "words": word_count(full_narration(script)),
+        "compliance_ok": report.ok, "disclaimer_fixes": fixes,
+        "words": word_count(full_narration(script)),
         "job_dir": str(job), "files": {}, "published": {},
     }
     (job / config.stamped(f"{base}_factsheet", "txt")).write_text(fs.as_text())
@@ -157,7 +206,7 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
         manifest.update(_render(snap, at, spec, key, script, board, led, trade_info, job, work,
                                 base, make_shorts))
 
-    desc = (script.description + "\n\nCHAPTERS\n" + manifest.get("chapters_text", "") +
+    desc = (compliance.description_header() + script.description + "\n\nCHAPTERS\n" + manifest.get("chapters_text", "") +
             compliance.description_footer(snap.ticker, spec.name))
     desc_path = job / config.stamped(f"{base}_description", "txt")
     desc_path.write_text(desc)
@@ -176,6 +225,12 @@ def run_pick(query: str, *, portfolio: Optional[str] = None, amount: Optional[fl
         manifest["ledger_export"] = str(led.export())
     except Exception as e:  # noqa: BLE001
         log.warning("ledger export failed: %s", e)
+    if trade_info and trade_info.get("decision_id") and render:
+        try:
+            from iff.hub import Hub
+            Hub(led).attach_episode(trade_info["decision_id"], str(job))
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not link episode to decision: %s", e)
     mpath = job / config.stamped(f"{base}_manifest", "json")
     mpath.write_text(json.dumps(manifest, indent=2, default=str))
     manifest["files"]["manifest"] = str(mpath)
@@ -232,7 +287,8 @@ def _render(snap, at, spec, key, script: VideoScript, board, led: Ledger, trade_
             png, heading=seg.heading, ticker=snap.ticker.replace("=X", ""), name=snap.name,
             price=price_txt, portfolio_short=spec.short, portfolio_color=spec.color,
             bullets=bullets.get(seg.key, [])[:reveal], chart=chart_for.get(seg.key),
-            hero_text=hero.get(seg.key, script.segments[idx].heading), episode_label=episode)
+            hero_text=hero.get(seg.key, script.segments[idx].heading), episode_label=episode,
+            disclaimer_card=(idx == 0))
 
     _say("rendering long-form episode…")
     long_mp4 = job / config.stamped(f"{base}_episode", "mp4")
@@ -289,7 +345,8 @@ def _publish(manifest: dict, script: VideoScript, desc: str, privacy: str,
     res["shorts"] = []
     ep_url = res["episode"].get("url", "")
     for sh in manifest.get("shorts", []):
-        sdesc = (f"{sh['title']}\n\nFull episode: {ep_url}\n\n" + config.DISCLAIMER_TEXT)
+        sdesc = (compliance.description_header() + f"{sh['title']}\n\nFull episode: {ep_url}"
+                 f"\n\n" + config.DISCLAIMER_TEXT)
         res["shorts"].append(upload_video(
             Path(sh["video"]), sh["title"], sdesc, script.tags[:10], privacy=privacy,
             is_short=True, category_id=flags["category_id"],
@@ -336,7 +393,8 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
     work.mkdir(parents=True, exist_ok=True)
     p = config.PRESENTER
     segs = [Segment(key="cold_open", heading="Weekly Scoreboard",
-                    narration=f"{p['signature_open']} It's the weekly review: every portfolio, "
+                    narration=f"{p['signature_open']} Remember: everything here is for education. "
+                              f"{config.CHANNEL_MISSION} It's the weekly review: every portfolio, "
                               "every position, and how we stack up against the S&P 500 and the "
                               "bond market.", on_screen=["Weekly review", "All four portfolios"])]
     for b in board:
@@ -378,13 +436,14 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
             portfolio_color=spec.color if spec else config.BRAND["gold"],
             bullets=by_key[seg.key].on_screen[:reveal],
             chart=alloc.get(seg.key) or (board_png if seg.key == "cold_open" else None),
-            hero_text="Plant it today. Harvest it tomorrow.")
+            hero_text="Plant it today. Harvest it tomorrow.", disclaimer_card=(idx == 0))
     mp4 = job / config.stamped("WEEKLY_review", "mp4")
     srt = job / config.stamped("WEEKLY_review", "srt")
     info = video.render_long(audio, slide_fn, {s.key: len(s.on_screen) for s in segs}, work,
                              mp4, srt)
     title = f"Weekly Scoreboard: 4 Portfolios vs the S&P 500 | {datetime.now(timezone.utc):%b %d, %Y}"
-    desc = ("Weekly review of all four Investing For Your Future model portfolios.\n\nCHAPTERS\n"
+    desc = (compliance.description_header() +
+            "Weekly review of all four Investing For Your Future model portfolios.\n\nCHAPTERS\n"
             + video.chapters_text(info["chapters"]) +
             compliance.description_footer("Weekly review", "All portfolios"))
     thumb = job / config.stamped("WEEKLY_thumbnail", "jpg")

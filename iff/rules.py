@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/rules.py
 # Created:  2026-12-01 04:35 UTC
-# Updated:  2026-12-01 04:35 UTC
+# Updated:  2026-12-01 08:00 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio-fit scoring, position sizing, and hard risk limits.
 # ──────────────────────────────────────────────────────────────────────────────
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 from iff import config
-from iff.market_data import Snapshot, asset_type_of
+from iff.market_data import Snapshot, asset_type_of, is_commodity_fund
 
 if TYPE_CHECKING:  # pragma: no cover
     from iff.ledger import Ledger
@@ -54,6 +54,10 @@ def score_fit(snap: Snapshot) -> list[Fit]:
         f = Fit(key, 0.0)
         if at not in spec.allowed_assets:
             f.blockers.append(f"{at} not allowed in {spec.name}")
+            fits.append(f)
+            continue
+        if is_commodity_fund(snap) and not spec.allow_commodity_funds:
+            f.blockers.append("commodity funds are Growth / Aggressive Growth only")
             fits.append(f)
             continue
         r = spec.fit_rules
@@ -97,7 +101,7 @@ def score_fit(snap: Snapshot) -> list[Fit]:
                 f.score += 10
                 f.reasons.append(f"ROE {_pct(snap.return_on_equity)}")
         elif key == "aggressive":
-            if at in ("option", "forex"):
+            if at in ("option", "forex", "bond", "commodity"):
                 f.score += 100
                 f.reasons.append(f"{at} positions live only in Aggressive Growth")
             else:
@@ -124,8 +128,10 @@ def best_portfolio(snap: Snapshot) -> Fit:
 
 
 # ── Sizing ────────────────────────────────────────────────────────────────────
-def size_position(ledger: "Ledger", key: str, snap: Snapshot, tag: str = "core") -> float:
-    """Dollar amount for a new pick (or add-on), respecting cash and caps."""
+def size_position(ledger: "Ledger", key: str, snap: Snapshot, tag: str = "core",
+                  direction: int = 1, leverage: float = 1.0) -> float:
+    """Dollar amount for a new pick or add-on (FX: the margin), within cash and caps."""
+    from iff.ledger import exposure
     spec = config.PORTFOLIOS[key]
     nav = ledger.nav(key)
     cash = ledger.portfolio(key)["cash"]
@@ -134,41 +140,98 @@ def size_position(ledger: "Ledger", key: str, snap: Snapshot, tag: str = "core")
     if at == "option":
         target = nav * lim.get("option_position_max", 0.02)
     elif at == "forex":
-        target = nav * min(lim.get("forex_position_max", 0.10), 0.05)
+        lev = max(1.0, float(leverage or 1))
+        target = min(nav * lim.get("forex_margin_max", 0.03),
+                     nav * lim.get("forex_position_max", 0.30) / lev)
+    elif at == "commodity":
+        lev = max(1.0, float(leverage or 1))
+        target = min(nav * lim.get("commodity_margin_max", 0.03),
+                     nav * lim.get("commodity_position_max", 0.15) / lev)
+    elif at == "bond":
+        target = nav * lim.get("bond_position_max", spec.position_weight)
+    elif direction == -1:
+        target = nav * lim.get("short_position_max", 0.03)
+    elif tag == "ipo":
+        target = nav * lim.get("ipo_position_max", spec.position_weight)
     elif tag == "special_situation":
         target = nav * min(spec.position_weight, lim.get("special_situation_max", 0.05))
     else:
         target = nav * spec.position_weight
     existing = ledger.find_open(key, snap.ticker)
     if existing:
-        from iff.ledger import position_value
-        room = nav * spec.max_position_weight - position_value(existing, None)
-        target = min(target, max(room, 0))
+        cap = nav * (lim.get("forex_margin_max", 0.03) if at == "forex"
+                     else lim.get("commodity_margin_max", 0.03) if at == "commodity"
+                     else lim.get("short_position_max", 0.03) if direction == -1
+                     else spec.max_position_weight)
+        cur = existing["cost_basis"] if at in ("forex", "commodity") else exposure(existing)
+        target = min(target, max(cap - cur, 0))
+    if direction == -1 and at in ("stock", "etf"):
+        return round(max(0.0, target), 2)          # shorts raise cash; no cash needed
     return round(max(0.0, min(target, cash)), 2)
 
 
 # ── Hard limits ───────────────────────────────────────────────────────────────
 def check_trade(ledger: "Ledger", key: str, *, asset_type: str, cost: float, sector: str,
                 tag: str, existing: Optional[dict], option: Optional[dict],
-                direction: int) -> None:
+                direction: int, leverage: float = 1.0) -> None:
+    """cost = USD exposure for equities/options/bonds, MARGIN for forex."""
     from datetime import date
 
-    from iff.ledger import position_value
+    from iff.ledger import exposure
     spec = config.PORTFOLIOS[key]
     lim = spec.risk_limits
     if asset_type not in spec.allowed_assets:
         raise RuleViolation(f"{asset_type} positions are not allowed in {spec.name}")
+    short = direction == -1 and asset_type in ("stock", "etf")
+    if short and not spec.allow_short:
+        raise RuleViolation(f"Short sales are not allowed in {spec.name}")
     nav = ledger.nav(key)
     held = ledger.open_positions(key)
     if not existing and len(held) >= spec.max_positions:
         raise RuleViolation(f"{spec.name} already holds the maximum {spec.max_positions} positions")
-    current = position_value(existing, None) if existing else 0.0
-    if (current + cost) > nav * spec.max_position_weight + 0.01:
+    current = exposure(existing) if existing else 0.0
+
+    if sector and "commodit" in sector.lower() and asset_type in ("etf", "stock") and \
+            not spec.allow_commodity_funds:
+        raise RuleViolation("Commodity funds are allowed only in Growth and Aggressive Growth")
+
+    if asset_type in ("forex", "commodity"):
+        pre = "forex" if asset_type == "forex" else "commodity"
+        label = "FX" if asset_type == "forex" else "Commodity"
+        lev = float(leverage or 1)
+        max_lev = lim.get(f"{pre}_max_leverage", 1.0)
+        if lev > max_lev + 1e-9:
+            raise RuleViolation(f"Leverage {lev:g}x exceeds the {max_lev:g}x maximum")
+        notional = cost * lev
+        margin_now = existing["cost_basis"] if existing else 0.0
+        if margin_now + cost > nav * lim.get(f"{pre}_margin_max", 1.0) + 0.01:
+            raise RuleViolation(f"{label} margin would be {(margin_now + cost) / nav:.1%} of NAV; "
+                                f"cap is {lim.get(f'{pre}_margin_max', 1.0):.0%} per position")
+        if current + notional > nav * lim.get(f"{pre}_position_max", 0.10) + 0.01:
+            raise RuleViolation(f"{label} notional would be {(current + notional) / nav:.0%} of "
+                                f"NAV; cap is {lim.get(f'{pre}_position_max', 0.10):.0%}")
+        total = sum(exposure(p) for p in held if p["asset_type"] == asset_type)
+        if total + notional > nav * lim.get(f"{pre}_total_max", 0.30) + 0.01:
+            raise RuleViolation(f"Gross {label} notional would exceed the portfolio limit "
+                                f"({lim.get(f'{pre}_total_max', 0.30):.0%} of NAV)")
+        return
+
+    if short:
+        if current + cost > nav * lim.get("short_position_max", 0.03) + 0.01:
+            raise RuleViolation(f"Short would be {(current + cost) / nav:.1%} of NAV; cap is "
+                                f"{lim.get('short_position_max', 0.03):.0%}")
+        gross = sum(exposure(p) for p in held if p["asset_type"] in ("stock", "etf")
+                    and (p.get("direction") or 1) == -1)
+        if gross + cost > nav * lim.get("short_total_max", 0.25) + 0.01:
+            raise RuleViolation("Gross short exposure would exceed "
+                                f"{lim.get('short_total_max', 0.25):.0%} of NAV")
+    elif (current + cost) > nav * spec.max_position_weight + 0.01 and asset_type != "option":
         raise RuleViolation(f"Position would be {((current + cost) / nav):.1%} of NAV; "
                             f"cap is {spec.max_position_weight:.0%}")
-    if sector and asset_type in ("stock", "etf"):
-        sector_val = sum(position_value(p, None) for p in held
-                         if p["sector"] == sector and p["asset_type"] in ("stock", "etf"))
+
+    if sector and asset_type in ("stock", "etf") and not short:
+        sector_val = sum(exposure(p) for p in held if p["sector"] == sector and
+                         p["asset_type"] in ("stock", "etf") and (p.get("direction") or 1) == 1)
         if sector_val + cost > nav * spec.sector_cap + 0.01:
             raise RuleViolation(f"{sector} would exceed the {spec.sector_cap:.0%} sector cap")
     if asset_type == "option":
@@ -184,15 +247,18 @@ def check_trade(ledger: "Ledger", key: str, *, asset_type: str, cost: float, sec
         total = sum(p["cost_basis"] for p in held if p["asset_type"] == "option")
         if total + cost > nav * lim.get("option_total_max", 0.25) + 0.01:
             raise RuleViolation("Total option premium would exceed the portfolio limit")
-    if asset_type == "forex":
-        if direction not in (1, -1):
-            raise RuleViolation("Forex direction must be +1 (long base) or -1 (short base)")
-        if current + cost > nav * lim.get("forex_position_max", 0.10) + 0.01:
-            raise RuleViolation("Forex notional exceeds the per-pair limit")
-        total = sum(p["quantity"] for p in held if p["asset_type"] == "forex")
-        if total + cost > nav * lim.get("forex_total_max", 0.30) + 0.01:
-            raise RuleViolation("Total forex notional would exceed the portfolio limit")
+    if asset_type == "bond":
+        if current + cost > nav * lim.get("bond_position_max", 0.05) + 0.01:
+            raise RuleViolation(f"Bond position cap is {lim.get('bond_position_max', 0.05):.0%} "
+                                "of NAV")
+        total = sum(exposure(p) for p in held if p["asset_type"] == "bond")
+        if total + cost > nav * lim.get("bond_total_max", 0.30) + 0.01:
+            raise RuleViolation("Total bond exposure would exceed the portfolio limit")
     if tag == "special_situation":
         cap = lim.get("special_situation_max", spec.position_weight)
         if current + cost > nav * cap + 0.01:
             raise RuleViolation(f"Special situations are capped at {cap:.0%} each")
+    if tag == "ipo":
+        cap = lim.get("ipo_position_max", spec.position_weight)
+        if current + cost > nav * cap + 0.01:
+            raise RuleViolation(f"IPO positions are capped at {cap:.0%} each")

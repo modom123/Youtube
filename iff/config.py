@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/config.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-01 04:20 UTC
+# Updated:  2026-12-01 09:10 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
 #           presenter character, and filesystem paths.
@@ -69,6 +69,8 @@ class PortfolioSpec:
     fit_rules: dict = field(default_factory=dict)
     allowed_assets: tuple = ("stock", "etf")
     risk_limits: dict = field(default_factory=dict)
+    allow_short: bool = False
+    allow_commodity_funds: bool = False      # commodity ETFs/funds (GLD, USO, DBC…)
 
 
 PORTFOLIOS: dict[str, PortfolioSpec] = {
@@ -113,13 +115,14 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         position_weight=0.030,
         max_position_weight=0.050,
         fit_rules={"min_growth": 0.10, "max_yield": 0.02},
+        allow_commodity_funds=True,          # e.g. GLD as a growth diversifier
     ),
     "aggressive": PortfolioSpec(
         key="aggressive",
         name="Aggressive Growth Portfolio",
         short="AGGRESSIVE",
-        objective=("High-conviction growth plus defined-risk options, USD forex "
-                   "pairs, and special situations (spin-offs, mergers, turnarounds)."),
+        objective=("High-conviction growth plus short sales, IPOs, defined-risk options, "
+                   "currency pairs, high-yield bonds and special situations."),
         target_return="20%+ / yr",
         target_low=0.20,
         target_high=0.40,
@@ -129,15 +132,34 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         max_position_weight=0.060,
         sector_cap=0.35,
         fit_rules={"min_growth": 0.20, "max_yield": 0.015, "min_beta": 1.2},
-        allowed_assets=("stock", "etf", "option", "forex"),
+        allowed_assets=("stock", "etf", "option", "forex", "bond", "commodity"),
+        allow_short=True,
+        allow_commodity_funds=True,
         risk_limits={
             # Options: LONG calls/puts only (max loss = premium paid).
             "option_position_max": 0.02,     # premium per position, of NAV
             "option_total_max": 0.25,        # all option premium at cost, of NAV
             "option_min_days": 21,           # no lottery tickets expiring < 3 weeks
-            # Forex: unlevered, USD pairs only.
-            "forex_position_max": 0.10,      # notional per pair, of NAV
-            "forex_total_max": 0.30,
+            # Forex: any major pair incl. crosses, margin account up to 10:1.
+            # margin (cash set aside) = notional / leverage; P&L and carry on full notional.
+            "forex_max_leverage": 10.0,
+            "forex_margin_max": 0.03,        # margin per pair, of NAV
+            "forex_position_max": 0.30,      # notional per pair, of NAV
+            "forex_total_max": 1.00,         # gross FX notional, of NAV
+            "forex_stop_out": 0.50,          # auto-close when 50% of the margin is lost
+            # Short sales (stocks/ETFs): proceeds held as cash, borrow fee accrues daily.
+            "short_position_max": 0.03,      # per short, of NAV, at entry
+            "short_total_max": 0.25,         # gross short exposure, marked daily
+            # High-yield bonds (individual issues, manual or market priced).
+            "bond_position_max": 0.05,
+            "bond_total_max": 0.30,
+            # Commodities (front-month futures prices; long or short), margin up to 5:1.
+            # Futures: Aggressive Growth ONLY. Commodity ETFs: Growth + Aggressive Growth.
+            "commodity_max_leverage": 5.0,
+            "commodity_margin_max": 0.03,    # margin per commodity, of NAV
+            "commodity_position_max": 0.15,  # notional per commodity, of NAV
+            "commodity_total_max": 0.40,     # gross commodity notional, of NAV
+            "ipo_position_max": 0.03,
             "special_situation_max": 0.05,
         },
     ),
@@ -146,6 +168,33 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
 BENCHMARKS = {
     "SPY": {"name": "S&P 500 (SPY)", "color": "#9AA5B1"},
     "AGG": {"name": "US Aggregate Bond (AGG)", "color": "#C77DFF"},
+}
+
+# Annual policy/short-term interest rates used for FX carry (decimal).
+# APPROXIMATE DEFAULTS — verify and update with `python -m iff fx-rates set AUD 0.036`
+# (overrides are stored in the ledger DB with a timestamp and shown on every report).
+FX_POLICY_RATES = {
+    "USD": 0.0375, "EUR": 0.0200, "JPY": 0.0075, "GBP": 0.0375, "AUD": 0.0360,
+    "NZD": 0.0250, "CAD": 0.0225, "CHF": 0.0000, "CNY": 0.0300, "HKD": 0.0400,
+    "SGD": 0.0200, "SEK": 0.0175, "NOK": 0.0400, "DKK": 0.0175, "MXN": 0.0700,
+    "ZAR": 0.0675, "BRL": 0.1400, "INR": 0.0550, "KRW": 0.0250, "PLN": 0.0450,
+    "TRY": 0.3800,
+}
+FX_CURRENCIES = set(FX_POLICY_RATES) | {"CNH", "HUF", "CZK", "ILS", "THB", "TWD"}
+DEFAULT_BORROW_RATE = float(os.getenv("IFF_BORROW_RATE", "0.005"))   # 0.5%/yr general collateral
+
+# Commodities: friendly name → Yahoo continuous front-month futures symbol, unit.
+COMMODITIES = {
+    "gold": ("GC=F", "troy oz"), "silver": ("SI=F", "troy oz"),
+    "platinum": ("PL=F", "troy oz"), "palladium": ("PA=F", "troy oz"),
+    "copper": ("HG=F", "lb"), "crude oil": ("CL=F", "barrel"), "oil": ("CL=F", "barrel"),
+    "wti": ("CL=F", "barrel"), "brent": ("BZ=F", "barrel"),
+    "natural gas": ("NG=F", "MMBtu"), "gasoline": ("RB=F", "gallon"),
+    "heating oil": ("HO=F", "gallon"), "corn": ("ZC=F", "bushel (¢)"),
+    "wheat": ("ZW=F", "bushel (¢)"), "soybeans": ("ZS=F", "bushel (¢)"),
+    "coffee": ("KC=F", "lb (¢)"), "sugar": ("SB=F", "lb (¢)"), "cocoa": ("CC=F", "metric ton"),
+    "cotton": ("CT=F", "lb (¢)"), "live cattle": ("LE=F", "lb (¢)"),
+    "lean hogs": ("HE=F", "lb (¢)"),
 }
 
 FRACTIONAL_SHARES = os.getenv("IFF_FRACTIONAL_SHARES", "1") == "1"
@@ -168,7 +217,7 @@ BRAND = {
 # ── Presenter (the AI character) ──────────────────────────────────────────────
 PRESENTER = {
     "name": "Avery Stone",
-    "title": "Your Future Fund Manager",
+    "title": "Your Long-Term Investing Guide",
     "voice": os.getenv("IFF_VOICE", "en-US-AndrewNeural"),
     "voice_rate": os.getenv("IFF_VOICE_RATE", "+0%"),
     "look": (
@@ -212,17 +261,26 @@ TARGET_LONG_WORDS = (1250, 1650)   # ≈ 8.5–11 min at ~150 wpm (mid-roll ads 
 TARGET_SHORT_WORDS = (95, 135)     # ≈ 40–55 s
 
 # ── Compliance ────────────────────────────────────────────────────────────────
+CHANNEL_MISSION = "This channel exists to teach people how to invest for the long term."
 DISCLAIMER_SPOKEN = (
-    "Quick reminder: this channel is for education and entertainment. These are "
-    "model portfolios, not personalized advice. Do your own research, and talk "
-    "to a licensed professional before you invest."
+    "Important: this video is for educational purposes only. Investing For Your Future "
+    "teaches people how to invest for the long term. These are model portfolios, not "
+    "financial advice or a recommendation to buy or sell anything. Do your own research, "
+    "and talk to a licensed professional before you invest."
 )
+DISCLAIMER_SHORT_SPOKEN = ("For education only, not financial advice. "
+                           "We teach long-term investing.")
+DISCLAIMER_ONSCREEN = "EDUCATIONAL PURPOSES ONLY · NOT FINANCIAL ADVICE · MODEL PORTFOLIOS"
 DISCLAIMER_TEXT = (
-    "DISCLAIMER: Investing For Your Future publishes model portfolios for "
-    "educational and entertainment purposes only. Nothing here is investment, "
+    "DISCLAIMER: This video is for EDUCATIONAL PURPOSES ONLY. Investing For Your Future "
+    "exists to teach people how to invest for the long term, using model portfolios. Nothing here is investment, "
     "tax, or legal advice, or a recommendation to buy or sell any security. "
     "Model portfolio results are hypothetical, do not reflect actual trading "
     "costs or taxes, and past performance does not guarantee future results. "
+    "Short sales, leverage (forex and commodities), options, IPOs and high-yield bonds in "
+    "the Aggressive Growth model portfolio carry high risk, including losses greater than "
+    "the amount invested; they are shown to teach how these instruments work, not as a "
+    "suggestion to use them. "
     "All investing involves risk, including loss of principal. Market data via "
     "Yahoo Finance and may be delayed or contain errors. The presenter is an "
     "AI-generated character; scripts are AI-assisted and human-reviewed."

@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     tests/test_iff_ledger.py
 # Created:  2026-12-01 04:40 UTC
-# Updated:  2026-12-01 04:40 UTC
+# Updated:  2026-12-01 08:50 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Offline tests for the ledger, auto-update (mark), rules & sizing.
 # ──────────────────────────────────────────────────────────────────────────────
@@ -128,24 +128,27 @@ def test_short_dated_option_rejected(led):
 
 
 def test_forex_valuation_both_quote_styles():
+    # quantity = base-currency units; cost_basis = USD margin/collateral
     long_eur = {"asset_type": "forex", "symbol": "EURUSD=X", "quantity": 5000,
-                "entry_price": 1.10, "direction": 1}
-    assert position_value(long_eur, 1.21) == pytest.approx(5500)
+                "entry_price": 1.10, "direction": 1, "cost_basis": 5500.0}
+    assert position_value(long_eur, 1.21) == pytest.approx(5500 + 5000 * 0.11)
     short_eur = {**long_eur, "direction": -1}
-    assert position_value(short_eur, 1.21) == pytest.approx(4500)
+    assert position_value(short_eur, 1.21) == pytest.approx(5500 - 5000 * 0.11)
     long_usdjpy = {"asset_type": "forex", "symbol": "USDJPY=X", "quantity": 5000,
-                   "entry_price": 150.0, "direction": 1}
-    # USD up 10% vs JPY → +(1 - 150/165) = +9.09%
-    assert position_value(long_usdjpy, 165.0) == pytest.approx(5000 * (1 + (1 - 150 / 165)))
+                   "entry_price": 150.0, "direction": 1, "cost_basis": 5000.0}
+    # USD up vs JPY: P&L = 5000 × 15 JPY, converted at 1/165
+    assert position_value(long_usdjpy, 165.0) == pytest.approx(5000 + 5000 * 15 / 165)
 
 
 def test_forex_only_in_aggressive(led):
+    fx = {"base": "EUR", "quote": "USD", "base_usd": 1.1, "quote_usd": 1.0}
     with pytest.raises(rules.RuleViolation):
         led.buy("income", symbol="EURUSD=X", name="EUR/USD", asset_type="forex", price=1.1,
-                amount=5000)
+                amount=3000, fx=fx)
     r = led.buy("aggressive", symbol="EURUSD=X", name="EUR/USD", asset_type="forex",
-                price=1.1, amount=5000, direction=-1)
-    assert r.amount == 5000
+                price=1.1, amount=3000, direction=-1, fx=fx)
+    assert r.amount == pytest.approx(3000)
+    assert r.quantity == pytest.approx(3000 / 1.1, abs=0.01)
 
 
 def test_insufficient_cash(led):

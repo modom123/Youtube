@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/facts.py
 # Created:  2026-12-01 04:45 UTC
-# Updated:  2026-12-01 04:45 UTC
+# Updated:  2026-12-01 08:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Turn a Snapshot + trade + scoreboard into the FACT SHEET — the only
 #           numbers the script is allowed to say — plus display formatters.
@@ -62,13 +62,15 @@ class FactSheet:
 
 def build_fact_sheet(snap: Snapshot, portfolio_key: str, trade: dict | None,
                      scoreboard: list[dict], fit_reasons: list[str] | None = None,
-                     pick_number: int | None = None) -> FactSheet:
+                     pick_number: int | None = None,
+                     fx_rates: dict[str, float] | None = None) -> FactSheet:
     spec = config.PORTFOLIOS[portfolio_key]
     at = asset_type_of(snap)
     fs = FactSheet(snap.ticker, snap.name, portfolio_key)
     fs.add("Security", f"{snap.name} ({snap.ticker})")
     fs.add("Type", {"stock": "Stock", "etf": "Fund/ETF", "option": "Listed option",
-                    "forex": "Currency pair"}[at])
+                    "forex": "Currency pair", "bond": "Corporate bond (high yield)",
+                    "commodity": "Commodity (futures price)"}[at])
     fs.add("Price (as of " + snap.as_of[:10] + ")", money(snap.price, 2 if snap.price >= 1 else 4))
     fs.add("Sector", snap.sector)
     fs.add("Industry", snap.industry)
@@ -119,7 +121,22 @@ def build_fact_sheet(snap: Snapshot, portfolio_key: str, trade: dict | None,
         fs.add("Implied volatility", pct(x.get("implied_volatility")))
         fs.add("Maximum loss", "the premium paid (100% of the option's cost)")
     if at == "forex":
-        fs.add("Pair", f"{x['base']}/{x['quote']}")
+        b, q = x["base"], x["quote"]
+        fs.add("Pair", f"{b}/{q}")
+        fs.add("Exchange rate", f"{snap.price:,.4f} {q} per {b}")
+        if fx_rates and b in fx_rates and q in fx_rates:
+            fs.add(f"{b} interest rate", pct(fx_rates[b], 2))
+            fs.add(f"{q} interest rate", pct(fx_rates[q], 2))
+            fs.add(f"Carry for a long {b}/{q} position (per year)",
+                   pct(fx_rates[b] - fx_rates[q], 2, signed=True))
+    if at == "commodity":
+        fs.add("Quoted per", x.get("unit", ""))
+        fs.add("Futures contract", x.get("contract", ""))
+    if at == "bond":
+        fs.add("Bond price", f"{snap.price:,.2f} (% of face value)")
+        fs.add("Coupon", pct(x.get("coupon"), 3))
+        fs.add("Maturity", x.get("maturity", ""))
+        fs.add("Current yield", pct(x.get("current_yield"), 2))
     # Portfolio decision
     fs.add("Portfolio", f"{spec.name} — target {spec.target_return}")
     fs.add("Portfolio objective", spec.objective)
@@ -127,14 +144,27 @@ def build_fact_sheet(snap: Snapshot, portfolio_key: str, trade: dict | None,
         fs.add("Pick number since launch", f"#{pick_number}")
     if trade:
         fs.add("Amount invested today", money(trade["amount"]))
-        unit = {"option": "contracts", "forex": "USD notional"}.get(at, "shares")
+        unit = {"option": "contracts", "forex": f"{x.get('base', '')} units",
+                "bond": "face value ($)",
+                "commodity": f"{x.get('unit', 'units')}s"}.get(at, "shares")
         q = trade["quantity"]
         fs.add("Quantity bought", f"{q:,.0f} {unit}" if at in ("option", "forex") or q == int(q)
                else f"{q:,.4f} {unit}")
         fs.add("Purchase price", money(trade["price"], 2 if trade["price"] >= 1 else 4))
         fs.add("Position size (of portfolio)", pct(trade.get("weight"), 1))
-        if trade.get("direction") == -1:
+        if trade.get("direction") == -1 and at == "forex":
             fs.add("Direction", f"short {x.get('base', '')} / long {x.get('quote', '')}")
+        elif trade.get("direction") == -1 and at in ("stock", "etf"):
+            fs.add("Direction", "SHORT SALE — profits if the price falls; losses if it rises")
+            fs.add("Short-sale proceeds received", money(trade["amount"]))
+        if trade.get("direction") == -1 and at == "commodity":
+            fs.add("Direction", "SHORT — profits if the price falls")
+        if at in ("forex", "commodity") and (trade.get("leverage") or 1) > 1:
+            lev = trade["leverage"]
+            fs.add("Leverage", f"{lev:g} to 1")
+            fs.add("Margin set aside", money(trade["amount"]))
+            fs.add("Position size (notional)", money(trade["amount"] * lev))
+            fs.add("Gain or loss on a 1% move", money(trade["amount"] * lev * 0.01))
         if trade.get("added_to_existing"):
             fs.add("Note", "adding to an existing position")
     for r in fit_reasons or []:

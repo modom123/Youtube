@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/cli.py
 # Created:  2026-12-01 05:35 UTC
-# Updated:  2026-12-01 05:35 UTC
+# Updated:  2026-12-01 08:40 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Command line: init, pick, mark (auto-update), scoreboard, holdings,
 #           trades, sell, weekly, queue, export.
@@ -45,7 +45,13 @@ def init():
 @click.argument("query", nargs=-1, required=True)
 @click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, help="Override the auto-chosen portfolio")
 @click.option("--amount", type=float, help="Dollar amount (default: rules-based sizing)")
-@click.option("--short-fx", is_flag=True, help="Forex: short the base currency")
+@click.option("--short", "--short-fx", "short", is_flag=True,
+              help="Short sale (stocks/ETFs) or short the base currency (forex)")
+@click.option("--leverage", type=float, default=1.0, show_default=True,
+              help="Forex leverage (Aggressive: up to 10)")
+@click.option("--ipo", is_flag=True, help="Tag as an IPO")
+@click.option("--offer-price", type=float, help="IPO not trading yet: book at this offer price")
+@click.option("--name", "manual_name", default="", help="Name for --offer-price entries")
 @click.option("--special", is_flag=True, help="Tag as a special situation")
 @click.option("--thesis", default="", help="One-line thesis stored with the position")
 @click.option("--no-trade", is_flag=True, help="Research episode only; don't book a trade")
@@ -56,8 +62,9 @@ def init():
 @click.option("--publish-at", default=None, help="RFC3339 time to auto-publish")
 @click.option("--template", is_flag=True, help="Use the offline template writer (no Claude)")
 @click.option("--allow-unverified", is_flag=True, help="Publish even if compliance flags issues")
-def pick(query, portfolio, amount, short_fx, special, thesis, no_trade, no_render, no_shorts,
-         publish, privacy, publish_at, template, allow_unverified):
+def pick(query, portfolio, amount, short, leverage, ipo, offer_price, manual_name, special,
+         thesis, no_trade, no_render, no_shorts, publish, privacy, publish_at, template,
+         allow_unverified):
     """Today's pick. QUERY = ticker, company/fund name, option, or forex pair.
 
     \b
@@ -66,14 +73,19 @@ def pick(query, portfolio, amount, short_fx, special, thesis, no_trade, no_rende
       python -m iff pick "Realty Income"
       python -m iff pick MSFT -p growth_income
       python -m iff pick "AAPL 2027-06-18 C 250"        # long call (Aggressive)
-      python -m iff pick EUR/USD --short-fx              # forex (Aggressive)
+      python -m iff pick AUD/JPY --leverage 10           # forex cross, 10:1 (Aggressive)
+      python -m iff pick TSLA --short -p aggressive      # short sale
+      python -m iff pick NEWCO --ipo --offer-price 18 --name "NewCo Inc"
       python -m iff pick KD --special --thesis "Spin-off discount"
     """
+    from iff.market_data import manual_snapshot
     from iff.pipeline import run_pick
     q = " ".join(query)
+    snap = manual_snapshot(q, manual_name, offer_price) if offer_price else None
+    tag = "special_situation" if special else "ipo" if ipo else "core"
     try:
-        m = run_pick(q, portfolio=portfolio, amount=amount, direction=-1 if short_fx else 1,
-                     tag="special_situation" if special else "core", thesis=thesis,
+        m = run_pick(q, portfolio=portfolio, amount=amount, direction=-1 if short else 1,
+                     tag=tag, thesis=thesis, snapshot=snap, leverage=leverage,
                      trade=not no_trade, render=not no_render, make_shorts=not no_shorts,
                      publish=publish, privacy=privacy, publish_at=publish_at,
                      force_template=template, allow_unverified=allow_unverified)
@@ -183,8 +195,10 @@ def sell(portfolio, symbol, quantity, price):
         if price is None:
             console.print("[red]No market price; pass --price[/red]")
             sys.exit(1)
-    proceeds = led.sell(portfolio, pos["symbol"], price, quantity)
-    console.print(f"[green]Sold[/green] {pos['symbol']} for {money(proceeds)}")
+    r = led.sell(portfolio, pos["symbol"], price, quantity)
+    console.print(f"[green]{r.side.title()}[/green] {qty_fmt(r.quantity)} {pos['symbol']} @ "
+                  f"{price:,.4f} · cash {money(r.cash_delta)} · realized "
+                  f"{money(r.realized)}")
 
 
 @cli.command()
@@ -234,6 +248,192 @@ def queue_run(publish, privacy):
         return
     q, pk = item
     run_pick(q, portfolio=pk, publish=publish, privacy=privacy)
+
+
+def qty_fmt(q: float) -> str:
+    return f"{q:,.4f}".rstrip("0").rstrip(".")
+
+
+def _admin_hub():
+    from iff.hub import Actor, Hub
+    return Hub(_ledger()), Actor(name="Desk (CLI)", email="", is_admin=True)
+
+
+@cli.command()
+@click.argument("query", nargs=-1, required=True)
+@click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, required=True)
+@click.option("--thesis", required=True, help="Why (≥ 20 chars) — goes in the decision log")
+@click.option("--amount", type=float, help="USD (forex: the margin). Default: rules sizing")
+@click.option("--units", type=float, help="Forex: base-currency units, e.g. 3000 for AUD/JPY")
+@click.option("--leverage", type=float, default=1.0, show_default=True)
+@click.option("--short", is_flag=True)
+@click.option("--ipo", is_flag=True)
+@click.option("--conviction", type=click.IntRange(1, 5))
+@click.option("--target", type=float)
+@click.option("--stop", type=float)
+@click.option("--horizon", default="")
+@click.option("--preview", is_flag=True, help="Check rules and sizing only")
+def buy(query, portfolio, thesis, amount, units, leverage, short, ipo, conviction, target, stop,
+        horizon, preview):
+    """Book a trade without making an episode (logged as a decision).
+
+    \b
+      python -m iff buy AUD/JPY --units 3000 -p aggressive --thesis "..."
+      python -m iff buy AUD/JPY --amount 3000 --leverage 10 -p aggressive --thesis "..."
+    """
+    hub, actor = _admin_hub()
+    q = " ".join(query)
+    kw = dict(amount=amount, units=units, leverage=leverage, direction=-1 if short else 1,
+              tag="ipo" if ipo else "core")
+    try:
+        if preview:
+            console.print(hub.preview_buy(actor, portfolio, q, **kw))
+            return
+        r = hub.buy(actor, portfolio, q, thesis, conviction=conviction, target_price=target,
+                    stop_price=stop, horizon=horizon, **kw)
+    except Exception as e:  # noqa: BLE001
+        console.print(f"[bold red]Error:[/bold red] {e}")
+        sys.exit(1)
+    fx_note = (f" margin ({r['leverage']:g}x)" if r["asset_type"] in ("forex", "commodity")
+               else "")
+    console.print(f"[green]{r['action'].upper()}[/green] {qty_fmt(r['quantity'])} {r['symbol']} "
+                  f"@ {r['price']:,.4f} · {money(r['amount'])}{fx_note} · "
+                  f"decision #{r['decision_id']}")
+
+
+@cli.command()
+@click.argument("symbol")
+@click.option("--portfolio", "-p", type=PORTFOLIO_CHOICE, default="aggressive", show_default=True)
+@click.option("--name", required=True, help='e.g. "Acme Corp 8.5% 2031"')
+@click.option("--price", type=float, required=True, help="Price as % of par, e.g. 96.5")
+@click.option("--coupon", type=float, required=True, help="Annual coupon, e.g. 8.5 (percent)")
+@click.option("--maturity", required=True, help="YYYY-MM-DD")
+@click.option("--amount", type=float, help="USD to invest (default: rules sizing)")
+@click.option("--thesis", required=True)
+def bond(symbol, portfolio, name, price, coupon, maturity, amount, thesis):
+    """Buy an individual (high-yield) bond. Coupon accrues daily; par at maturity."""
+    hub, actor = _admin_hub()
+    manual = {"symbol": symbol, "name": name, "price": price, "kind": "bond",
+              "coupon": coupon, "maturity": maturity}
+    try:
+        r = hub.buy(actor, portfolio, symbol, thesis, amount=amount, manual=manual)
+    except Exception as e:  # noqa: BLE001
+        console.print(f"[bold red]Error:[/bold red] {e}")
+        sys.exit(1)
+    console.print(f"[green]Bought[/green] ${r['quantity']:,.0f} face of {r['name']} @ "
+                  f"{r['price']} = {money(r['amount'])} · decision #{r['decision_id']}")
+
+
+@cli.command()
+@click.argument("portfolio", type=PORTFOLIO_CHOICE)
+@click.argument("symbol")
+@click.argument("price", type=float)
+def price(portfolio, symbol, price):
+    """Set a manual price (bonds: % of par; IPOs before listing)."""
+    _ledger().set_price(portfolio, symbol, price)
+    console.print(f"{symbol.upper()} marked at {price}")
+
+
+@cli.command()
+@click.argument("portfolio", type=PORTFOLIO_CHOICE)
+@click.argument("symbol")
+def position(portfolio, symbol):
+    """P&L attribution for one position: capital gain/loss vs income (carry, dividends…)."""
+    from iff.market_data import parse_instrument
+    sym = parse_instrument(symbol)["symbol"].upper() if "/" in symbol else symbol.upper()
+    rep = _ledger().position_report(portfolio, sym)
+    p = rep["position"]
+    t = Table(title=f"{p['symbol']} — {p['name']} ({'open' if rep['open'] else 'closed'})")
+    t.add_column("Item", style="cyan")
+    t.add_column("Value")
+    t.add_row("Quantity", qty_fmt(p["quantity"]) + (f" {rep['fx']['base']}" if "fx" in rep else ""))
+    t.add_row("Entry / last", f"{p['entry_price']:,.4f} / {(p['last_price'] or 0):,.4f}")
+    if "fx" in rep:
+        fx = rep["fx"]
+        t.add_row("Leverage / margin", f"{fx['leverage']:g}x / {money(fx['margin'])}")
+        t.add_row("Notional (USD)", money(fx["notional_usd"]))
+        t.add_row(f"P&L in {fx['quote']}", f"{fx['pnl_in_quote']:,.2f} {fx['quote']}")
+        if fx["carry_rate_long"] is not None:
+            t.add_row("Carry rate", pct(fx["carry_rate_long"] * (p["direction"] or 1), 2, True))
+    t.add_row("Cost basis", money(p["cost_basis"]))
+    t.add_row("Market value", money(rep["market_value"]))
+    t.add_row("Unrealized capital P&L", money(rep["unrealized"]))
+    t.add_row("Realized capital P&L", money(rep["realized"]))
+    for k, v in rep["income_detail"].items():
+        t.add_row(f"Income — {k.replace('_', ' ')}", money(v))
+    t.add_row("[bold]Total P&L[/bold]", f"[bold]{money(rep['total_pl'])}[/bold]")
+    console.print(t)
+
+
+@cli.command()
+@click.argument("portfolio", type=PORTFOLIO_CHOICE)
+def stats(portfolio):
+    """Monthly income, cost basis, gains/losses, 1M/3M/6M/1Y/YTD/cumulative returns."""
+    a = _ledger().analytics(portfolio)
+    t = Table(title=f"{config.PORTFOLIOS[portfolio].name} — as of {a['as_of'] or 'today'}")
+    t.add_column("Metric", style="cyan")
+    t.add_column("Value")
+    for label, key in (("Value", "nav"), ("Cash", "cash"), ("Cost basis (open longs)", "cost_basis"),
+                       ("Short-sale proceeds (open)", "short_proceeds"),
+                       ("Unrealized gains", "unrealized_gains"),
+                       ("Unrealized losses", "unrealized_losses"),
+                       ("Realized gains", "realized_gains"), ("Realized losses", "realized_losses"),
+                       ("Income received", "income_total"), ("Avg income / month", "income_avg_month"),
+                       ("Total gain since launch", "total_gain")):
+        t.add_row(label, money(a[key]))
+    console.print(t)
+    r = Table(title="Returns vs benchmark")
+    for c in ("Period", "Portfolio", "Benchmark"):
+        r.add_column(c)
+    for k, v in a["returns"].items():
+        r.add_row(k, pct(v["portfolio"], 2, True) if v["portfolio"] is not None else
+                  f"[dim]{v.get('note', '—')}[/dim]",
+                  pct(v["benchmark"], 2, True) if v.get("benchmark") is not None else "—")
+    console.print(r)
+    if a["monthly_income"]:
+        m = Table(title="Monthly income")
+        kinds = sorted({k for row in a["monthly_income"] for k in row} - {"month", "total"})
+        for c in ["Month", *kinds, "Total"]:
+            m.add_column(c)
+        for row in a["monthly_income"]:
+            m.add_row(row["month"], *[money(row.get(k)) if row.get(k) else "" for k in kinds],
+                      money(row["total"]))
+        console.print(m)
+
+
+@cli.group(name="fx-rates", invoke_without_command=True)
+@click.pass_context
+def fx_rates(ctx):
+    """Show / set the interest rates used for FX carry."""
+    if ctx.invoked_subcommand:
+        return
+    t = Table(title="FX carry rates (annual)")
+    for c in ("Currency", "Rate", "Source", "Updated"):
+        t.add_column(c)
+    for ccy, v in sorted(_ledger().fx_rates().items()):
+        t.add_row(ccy, pct(v["rate"], 2), v["source"], v["updated_at"] or "—")
+    console.print(t)
+
+
+@fx_rates.command("set")
+@click.argument("currency")
+@click.argument("rate", type=float)
+def fx_rates_set(currency, rate):
+    """RATE as decimal (0.036) or percent (3.6)."""
+    r = rate / 100 if abs(rate) > 1 else rate
+    _ledger().set_fx_rate(currency, r)
+    console.print(f"{currency.upper()} = {r:.2%}")
+
+
+@cli.command()
+@click.argument("portfolio", type=PORTFOLIO_CHOICE)
+@click.argument("name")
+@click.option("--email", default="", help="Login email that grants trading rights")
+@click.option("--title", default="")
+def manager(portfolio, name, email, title):
+    """Assign a portfolio manager."""
+    hub, _ = _admin_hub()
+    console.print(hub.set_manager(portfolio, name, email, title))
 
 
 @cli.command()

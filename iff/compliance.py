@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/compliance.py
 # Created:  2026-12-01 04:50 UTC
-# Updated:  2026-12-01 04:50 UTC
+# Updated:  2026-12-01 09:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Fact guard (no invented numbers), banned-phrase filter, required
 #           disclaimers, and YouTube description footer.
@@ -92,6 +92,41 @@ def check_text(text: str, fact_values: list[str], extra_allowed: list[str] | Non
             "education" not in low:
         rep.missing_disclaimer = True
     return rep
+
+
+def description_header() -> str:
+    """First lines of every description (visible before 'Show more')."""
+    return ("📚 FOR EDUCATIONAL PURPOSES ONLY — not financial advice. "
+            f"{config.CHANNEL_MISSION}\n\n")
+
+
+def enforce_disclaimers(script) -> list[str]:
+    """Guarantee spoken disclaimers regardless of what the writer produced.
+
+    * cold open: one-line educational note right after the signature open
+    * close: the full spoken disclaimer
+    * every Short: the short spoken disclaimer at the end
+    Returns a list of fixes applied (for the manifest).
+    """
+    fixes = []
+    sig = config.PRESENTER["signature_open"]
+    edu_line = f"Remember: everything here is for education. {config.CHANNEL_MISSION}"
+    for seg in script.segments:
+        low = seg.narration.lower()
+        if seg.key == "cold_open" and "education" not in low:
+            if sig in seg.narration:
+                seg.narration = seg.narration.replace(sig, f"{sig} {edu_line}", 1)
+            else:
+                seg.narration = f"{edu_line} {seg.narration}"
+            fixes.append("cold_open: added educational note")
+        if seg.key == "close" and config.DISCLAIMER_SPOKEN.lower()[:60] not in low:
+            seg.narration = f"{config.DISCLAIMER_SPOKEN} {seg.narration}"
+            fixes.append("close: added full disclaimer")
+    for i, sh in enumerate(script.shorts):
+        if config.DISCLAIMER_SHORT_SPOKEN.lower() not in sh.narration.lower():
+            sh.narration = f"{sh.narration.rstrip()} {config.DISCLAIMER_SHORT_SPOKEN}"
+            fixes.append(f"short {i + 1}: added disclaimer")
+    return fixes
 
 
 def description_footer(ticker: str, portfolio_name: str) -> str:

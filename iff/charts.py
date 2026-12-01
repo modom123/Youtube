@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/charts.py
 # Created:  2026-12-01 05:00 UTC
-# Updated:  2026-12-01 05:00 UTC
+# Updated:  2026-12-01 10:00 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Branded matplotlib charts: price history, dividends, scoreboard
 #           (portfolios vs benchmarks), allocation, and metric cards.
@@ -136,10 +136,14 @@ def allocation_chart(holdings: list[dict], cash: float, portfolio_name: str, col
     by_sector: dict[str, float] = {}
     for h in holdings:
         k = h.get("sector") or h["asset_type"].upper()
-        if h["asset_type"] in ("option", "forex"):
-            k = h["asset_type"].capitalize() + "s"
-        by_sector[k] = by_sector.get(k, 0) + h["market_value"]
-    by_sector["Cash"] = cash
+        if h["asset_type"] in ("option", "forex", "commodity", "bond"):
+            k = {"option": "Options", "forex": "Currencies", "commodity": "Commodities",
+                 "bond": "High-yield bonds"}[h["asset_type"]]
+        if h.get("side") == "short":
+            k = "Short positions"
+        val = h.get("exposure", abs(h["market_value"]))     # gross exposure, never negative
+        by_sector[k] = by_sector.get(k, 0) + abs(val)
+    by_sector["Cash"] = max(cash, 0)
     items = sorted(by_sector.items(), key=lambda kv: -kv[1])
     total = sum(v for _, v in items) or 1
     palette = [color, B["gold"], "#4FC3F7", "#9575CD", "#F06292", "#81C784", "#FFB74D",
@@ -160,4 +164,6 @@ def allocation_chart(holdings: list[dict], cash: float, portfolio_name: str, col
     ax.axis("off")
     fig.text(0.04, 0.93, f"{portfolio_name} — allocation", color=B["text"], fontsize=24,
              fontweight="bold")
+    fig.text(0.04, 0.885, "Gross exposure (shorts and leveraged positions at full size)",
+             color=B["muted"], fontsize=13)
     return _save(fig, path)

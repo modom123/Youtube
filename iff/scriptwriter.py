@@ -60,16 +60,22 @@ SHOW FORMAT (segments, in this exact order and with these exact keys):
 {seg_list}
 
 SEGMENT GUIDANCE
-- cold_open: open with the signature line "{p['signature_open']}", then a vivid true-to-type
+- cold_open: open with the signature line "{p['signature_open']}", then exactly this line:
+  "Remember: everything here is for education. {config.CHANNEL_MISSION}" Then a vivid true-to-type
   story hook about the company/asset (founding moment, turning point, everyday product the
   viewer touches). Tease the decision. 120–200 words.
 - business: how it actually makes money, in plain English. Moat, customers, competitors.
 - numbers: walk through the key metrics from the FACT SHEET and say what each means.
 - bull_bear: three bull points, three bear points; the bear case gets equal respect.
-- decision: which portfolio, why it fits that portfolio's objective, how many dollars and
+- decision: if the FACT SHEET names a Portfolio manager, credit them by name and present
+  their thesis in your own words (conviction, target, stop, horizon when given). Then: which
+  portfolio, why it fits that portfolio's objective, how many dollars and
   shares/contracts were bought, at what price, and the position size. For options state the
-  max loss, breakeven and expiration plainly. For forex state the direction and that it is
-  unlevered.
+  max loss, breakeven and expiration plainly. For forex state the direction, the
+  leverage, the margin, what a 1% move is worth, and the interest carry (earned or paid).
+  For a short sale explain that it profits if the price falls, that losses grow if it rises,
+  and that the portfolio pays borrow fees and any dividends. For a bond state the coupon,
+  maturity, current yield, and the default risk of high-yield credit.
 - scoreboard: every portfolio's value and return since launch vs. its benchmark, positions
   count, income received; also the S&P 500 and bond index since launch. Honest about laggards.
 - close: say this disclaimer verbatim: "{config.DISCLAIMER_SPOKEN}" then ask one question for
@@ -86,7 +92,7 @@ HARD RULES
 - No markdown, emojis, or stage directions inside narration.
 - Shorts: three standalone 40–55 second vertical scripts — (1) the story hook, (2) the
   single most surprising number explained, (3) the decision + scoreboard. Each ends with
-  "Full breakdown on the channel."
+  "Full breakdown on the channel. {config.DISCLAIMER_SHORT_SPOKEN}"
 """
 
 
@@ -187,6 +193,12 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
     bear.append("Any single company can disappoint. That is why no position starts above "
                 "a few percent of the portfolio.")
 
+    pm = _fact(fs, "Portfolio manager")
+    pm_line = ""
+    if pm:
+        pm_line = f" This call comes from {pm}."
+        if _fact(fs, "Manager's thesis"):
+            pm_line += " In their words: " + _fact(fs, "Manager's thesis")
     if trade:
         q = _fact(fs, "Quantity bought")
         decision = (f"Today {name} goes into the {spec.name}. The objective there is simple: "
@@ -198,6 +210,7 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
                          f"{_fact(fs, 'Breakeven')} by {_fact(fs, 'Contract') or 'expiration'}.")
     else:
         decision = f"{name} fits the {spec.name}. Today is a research-only episode, no trade."
+    decision += pm_line
 
     board_lines = []
     for b in scoreboard:
@@ -208,7 +221,8 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
         board_lines.append(line + f", with {b['positions']} positions.")
 
     segs = [
-        ("cold_open", f"{p['signature_open']} {first} Stick with me, because by the end of this "
+        ("cold_open", f"{p['signature_open']} Remember: everything here is for education. "
+                      f"{config.CHANNEL_MISSION} {first} Stick with me, because by the end of this "
                       f"episode you'll know exactly why {tk} is going into one of our portfolios."),
         ("business", rest or f"Here is how {name} makes money."),
         ("numbers", "Let's look at the numbers. " + " ".join(numbers)),
@@ -244,7 +258,7 @@ def write_template(fs: FactSheet, summary: str, today: str, trade: dict | None,
     shorts = [
         ShortScript(title=f"The story behind {tk}"[:70],
                     narration=f"{first} {rest} That is why {tk} just joined our {spec.name}. "
-                              "Full breakdown on the channel.",
+                              "Full breakdown on the channel. {config.DISCLAIMER_SHORT_SPOKEN}",
                     on_screen=[short_name(name).title(), spec.short]),
         ShortScript(title=f"{tk}: today's pick for the {spec.short} portfolio"[:70],
                     narration=f"{decision} Full breakdown on the channel.",

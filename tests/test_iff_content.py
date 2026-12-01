@@ -54,9 +54,11 @@ def test_parse_instrument(q, kind, sym):
     assert r["asset_type"] == kind and r["symbol"] == sym
 
 
-def test_forex_requires_usd():
+def test_forex_crosses_allowed_and_unknown_rejected():
+    assert parse_instrument("AUD/JPY")["symbol"] == "AUDJPY=X"
+    assert parse_instrument("audjpy")["asset_type"] == "forex"
     with pytest.raises(MarketDataError):
-        parse_instrument("EUR/GBP")
+        parse_instrument("XYZ/USD")
 
 
 def test_occ_symbol():

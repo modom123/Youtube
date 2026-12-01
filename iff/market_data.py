@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/market_data.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-01 04:22 UTC
+# Updated:  2026-12-01 09:15 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  yfinance data layer: resolve ticker/name, build a verified fact
 #           snapshot (price, fundamentals, dividends, returns, risk).
@@ -341,6 +341,13 @@ def occ_symbol(underlying: str, expiry: str, opt_type: str, strike: float) -> st
 def parse_instrument(query: str) -> dict:
     """Classify a user query as option, forex, or security (stock/ETF/fund)."""
     q = (query or "").strip()
+    from iff import config as _cfg
+    if q.lower() in _cfg.COMMODITIES:
+        sym, unit = _cfg.COMMODITIES[q.lower()]
+        return {"asset_type": "commodity", "symbol": sym, "unit": unit, "label": q.title()}
+    if q.upper().endswith("=F"):
+        unit = next((u for s_, u in _cfg.COMMODITIES.values() if s_ == q.upper()), "unit")
+        return {"asset_type": "commodity", "symbol": q.upper(), "unit": unit, "label": q.upper()}
     m = _OCC_RE.match(q.upper().replace(" ", ""))
     if m:
         und, d, cp, k = m.groups()
@@ -355,11 +362,16 @@ def parse_instrument(query: str) -> dict:
         return {"asset_type": "option", "symbol": sym, "underlying": und.upper(), "expiry": exp,
                 "option_type": "call" if cp == "C" else "put", "strike": float(k)}
     m = _FX_RE.match(q)
-    if m and (q.upper().endswith("=X") or "/" in q or "USD" in q.upper()):
+    if m:
+        from iff import config
         base, quote = m.group(1).upper(), m.group(2).upper()
-        if "USD" not in (base, quote) or base == quote:
-            raise MarketDataError("Forex pairs must include USD (e.g. EUR/USD, USD/JPY)")
-        return {"asset_type": "forex", "symbol": f"{base}{quote}=X", "base": base, "quote": quote}
+        explicit = q.upper().endswith("=X") or "/" in q
+        if explicit or (base in config.FX_CURRENCIES and quote in config.FX_CURRENCIES):
+            if base == quote or base not in config.FX_CURRENCIES or \
+                    quote not in config.FX_CURRENCIES:
+                raise MarketDataError(f"Unsupported currency pair {base}/{quote}")
+            return {"asset_type": "forex", "symbol": f"{base}{quote}=X", "base": base,
+                    "quote": quote}
     return {"asset_type": "security", "symbol": q}
 
 
@@ -409,6 +421,19 @@ def get_option_snapshot(contract: str) -> Snapshot:
     return snap
 
 
+def ccy_usd(ccy: str) -> float:
+    """USD per one unit of `ccy` (live)."""
+    if ccy == "USD":
+        return 1.0
+    px = get_last_prices([f"{ccy}USD=X"]).get(f"{ccy}USD=X")
+    if not px:
+        inv = get_last_prices([f"USD{ccy}=X"]).get(f"USD{ccy}=X")
+        if not inv:
+            raise MarketDataError(f"No USD rate for {ccy}")
+        px = 1.0 / inv
+    return float(px)
+
+
 def get_forex_snapshot(pair: str) -> Snapshot:
     inst = parse_instrument(pair)
     if inst["asset_type"] != "forex":
@@ -433,13 +458,54 @@ def get_forex_snapshot(pair: str) -> Snapshot:
         return_5y_ann=_ann_return(close, 5),
         volatility_1y=float(last_year.std() * math.sqrt(252)) if len(last_year) > 20 else None,
         max_drawdown_5y=_max_drawdown(close),
-        extra={"base": inst["base"], "quote": inst["quote"]},
+        extra={"base": inst["base"], "quote": inst["quote"],
+               "base_usd": ccy_usd(inst["base"]), "quote_usd": ccy_usd(inst["quote"])},
+    )
+
+
+def get_commodity_snapshot(query: str) -> Snapshot:
+    """Commodity via Yahoo continuous front-month futures (e.g. GC=F gold)."""
+    inst = parse_instrument(query)
+    if inst["asset_type"] != "commodity":
+        raise MarketDataError(f"Not a commodity: {query}")
+    yf = _yf()
+    t = yf.Ticker(inst["symbol"])
+    hist = t.history(period="5y", auto_adjust=False)
+    if hist.empty:
+        raise MarketDataError(f"No price history for {inst['symbol']}")
+    try:
+        info = t.info or {}
+    except Exception:  # noqa: BLE001
+        info = {}
+    close = hist["Close"].dropna()
+    rets = close.pct_change().dropna()
+    now = close.index[-1]
+    last_year = rets[rets.index > now - pd.Timedelta(days=366)]
+    yr = close[close.index > now - pd.Timedelta(days=366)]
+    label = inst["label"] if inst["label"] != inst["symbol"] else \
+        (info.get("shortName") or inst["symbol"])
+    return Snapshot(
+        ticker=inst["symbol"], name=label, quote_type="COMMODITY",
+        as_of=now.to_pydatetime().isoformat(), price=round(float(close.iloc[-1]), 4),
+        sector="Commodities",
+        summary=(f"{label} futures (front-month contract: {info.get('shortName', 'n/a')}). "
+                 f"Price is quoted in US dollars per {inst['unit']}."),
+        high_52w=float(yr.max()) if not yr.empty else None,
+        low_52w=float(yr.min()) if not yr.empty else None,
+        return_1y=_ann_return(close, 1), return_3y_ann=_ann_return(close, 3),
+        return_5y_ann=_ann_return(close, 5),
+        volatility_1y=float(last_year.std() * math.sqrt(252)) if len(last_year) > 20 else None,
+        max_drawdown_5y=_max_drawdown(close),
+        extra={"unit": inst["unit"], "contract": info.get("shortName", ""),
+               "commodity": label},
     )
 
 
 def get_any_snapshot(query: str) -> Snapshot:
-    """Dispatch: option contract, forex pair, or stock/ETF/fund by ticker or name."""
+    """Dispatch: option, forex pair, commodity, or stock/ETF/fund by ticker or name."""
     inst = parse_instrument(query)
+    if inst["asset_type"] == "commodity":
+        return get_commodity_snapshot(query)
     if inst["asset_type"] == "option":
         return get_option_snapshot(inst["symbol"])
     if inst["asset_type"] == "forex":
@@ -447,8 +513,49 @@ def get_any_snapshot(query: str) -> Snapshot:
     return get_snapshot(query)
 
 
+def manual_snapshot(symbol: str, name: str, price: float, kind: str = "stock",
+                    sector: str = "", coupon: float | None = None,
+                    maturity: str | None = None, summary: str = "") -> Snapshot:
+    """Snapshot for instruments Yahoo can't price: individual bonds (price = % of par)
+    and IPOs before they list (price = offer price)."""
+    if price is None or float(price) <= 0:
+        raise MarketDataError("Enter a positive price")
+    qt = {"bond": "BOND", "stock": "EQUITY", "etf": "ETF"}.get(kind, "EQUITY")
+    extra: dict = {"manual": True}
+    if kind == "bond":
+        if coupon is None or not maturity:
+            raise MarketDataError("Bonds need a coupon and a maturity date")
+        c = float(coupon)
+        c = c / 100 if c > 1 else c                    # accept 8.5 or 0.085
+        datetime.strptime(maturity, "%Y-%m-%d")
+        extra.update(coupon=c, maturity=maturity, current_yield=c / (float(price) / 100))
+        sector = sector or "High-yield credit"
+    return Snapshot(ticker=symbol.upper().strip(), name=name or symbol.upper(), quote_type=qt,
+                    as_of=datetime.now(timezone.utc).isoformat(), price=round(float(price), 4),
+                    sector=sector, summary=summary, source="Manual entry", extra=extra)
+
+
+def order_kwargs(snap: Snapshot) -> dict:
+    """Ledger.buy() keyword args implied by a snapshot (asset type, option, fx, bond)."""
+    at = asset_type_of(snap)
+    x = snap.extra or {}
+    out: dict = {"asset_type": at, "option": None, "fx": None, "bond": None,
+                 "price_source": "manual" if x.get("manual") else "market"}
+    if at == "option":
+        out["option"] = {k: x[k] for k in ("underlying", "option_type", "strike", "expiry")}
+    elif at == "forex":
+        out["fx"] = {k: x.get(k) for k in ("base", "quote", "base_usd", "quote_usd")}
+    elif at == "bond":
+        out["bond"] = {"coupon": x.get("coupon"), "maturity": x.get("maturity")}
+    return out
+
+
 def asset_type_of(snap: Snapshot) -> str:
     qt = snap.quote_type.upper()
+    if qt == "BOND":
+        return "bond"
+    if qt in ("COMMODITY", "FUTURE"):
+        return "commodity"
     if qt == "OPTION":
         return "option"
     if qt in ("FOREX", "CURRENCY"):
@@ -456,3 +563,9 @@ def asset_type_of(snap: Snapshot) -> str:
     if qt in ("ETF", "MUTUALFUND"):
         return "etf"
     return "stock"
+
+
+def is_commodity_fund(snap: Snapshot) -> bool:
+    """Commodity ETFs/funds (GLD, USO, DBC…) — Aggressive Growth only."""
+    text = f"{snap.category} {snap.sector}".lower()
+    return asset_type_of(snap) == "etf" and "commodit" in text

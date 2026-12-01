@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/slides.py
 # Created:  2026-12-01 05:10 UTC
-# Updated:  2026-12-01 05:10 UTC
+# Updated:  2026-12-01 09:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Branded slide composer (16:9 long-form, 9:16 Shorts) and the
 #           1280×720 thumbnail. One consistent look = channel identity.
@@ -86,10 +86,35 @@ def _paste_chart(canvas: Image.Image, chart: Path, box: tuple[int, int, int, int
     canvas.paste(img, (x0 + ((x1 - x0) - img.width) // 2, y0 + ((y1 - y0) - img.height) // 2))
 
 
+def _disclaimer_strip(img: Image.Image, d: ImageDraw.ImageDraw, y: int, size: int) -> None:
+    """Educational disclaimer on every frame of every video."""
+    W = img.width
+    d.rectangle((0, y, W, y + int(size * 1.9)), fill=_hex("#000000"))
+    f = F(size, True)
+    txt = config.DISCLAIMER_ONSCREEN
+    while f.getlength(txt) > W - 40 and size > 14:
+        size -= 1
+        f = F(size, True)
+    d.text(((W - f.getlength(txt)) / 2, y + int(size * 0.45)), txt, font=f,
+           fill=_hex(B["gold"]))
+
+
+def _disclaimer_card(img: Image.Image, d: ImageDraw.ImageDraw,
+                     box: tuple[int, int, int, int]) -> None:
+    """Full disclaimer card shown on the opening slide."""
+    x0, y0, x1, y1 = box
+    d.rounded_rectangle(box, radius=20, fill=_hex("#000000"), outline=_hex(B["gold"]), width=3)
+    d.text((x0 + 30, y0 + 22), "FOR EDUCATIONAL PURPOSES ONLY", font=F(38, True),
+           fill=_hex(B["gold"]))
+    _fit_text(d, config.CHANNEL_MISSION + " These are model portfolios — not financial "
+              "advice and not a recommendation to buy or sell any security.",
+              (x0 + 30, y0 + 80, x1 - 30, y1 - 20), max_size=30, min_size=18, bold=False)
+
+
 def long_slide(out: Path, *, heading: str, ticker: str, name: str, price: str,
                portfolio_short: str, portfolio_color: str, bullets: list[str],
                chart: Optional[Path] = None, hero_text: Optional[str] = None,
-               episode_label: str = "") -> Path:
+               episode_label: str = "", disclaimer_card: bool = False) -> Path:
     W, H = 1920, 1080
     img = _gradient(W, H)
     d = ImageDraw.Draw(img)
@@ -137,6 +162,9 @@ def long_slide(out: Path, *, heading: str, ticker: str, name: str, price: str,
     if episode_label:
         d.text((W - 100 - F(22).getlength(episode_label), 985), episode_label, font=F(22),
                fill=_hex(B["muted"]))
+    if disclaimer_card:
+        _disclaimer_card(img, d, (100, 560, 1220, 810))
+    _disclaimer_strip(img, d, 1040, 20)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
     return out
@@ -147,7 +175,7 @@ def short_slide(out: Path, *, caption: str, ticker: str, portfolio_short: str,
     W, H = 1080, 1920
     img = _gradient(W, H)
     d = ImageDraw.Draw(img)
-    d.text((60, 90), config.CHANNEL_NAME.upper(), font=F(40, True), fill=_hex(B["gold"]))
+    d.text((60, 80), config.CHANNEL_NAME.upper(), font=F(40, True), fill=_hex(B["gold"]))
     _pill(d, (60, 160), portfolio_short, portfolio_color, 34)
     d.text((60, 250), ticker, font=F(120, True), fill=_hex(B["text"]))
     if kicker:
@@ -161,6 +189,11 @@ def short_slide(out: Path, *, caption: str, ticker: str, portfolio_short: str,
     img.paste(por, (60, 1640), por)
     d.text((310, 1680), config.PRESENTER["name"], font=F(44, True), fill=_hex(B["text"]))
     d.text((310, 1740), "Full breakdown on the channel", font=F(32), fill=_hex(B["muted"]))
+    _disclaimer_strip(img, d, 1868, 22)
+    d.rectangle((0, 0, W, 54), fill=_hex("#000000"))
+    f = F(26, True)
+    top = "EDUCATIONAL PURPOSES ONLY · NOT ADVICE"
+    d.text(((W - f.getlength(top)) / 2, 12), top, font=f, fill=_hex(B["gold"]))
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
     return out

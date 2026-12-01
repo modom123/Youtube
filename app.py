@@ -76,7 +76,9 @@ app.register_blueprint(hermes_bp)
 
 # Investing For Your Future — daily pick studio (/iff)
 from iff.web import iff_bp  # noqa: E402
+from iff.hub_web import hub_bp  # noqa: E402
 app.register_blueprint(iff_bp)
+app.register_blueprint(hub_bp)
 
 db.init_db()
 

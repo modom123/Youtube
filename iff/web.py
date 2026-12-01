@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/web.py
 # Created:  2026-12-01 05:55 UTC
-# Updated:  2026-12-01 05:55 UTC
+# Updated:  2026-12-01 07:10 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Flask blueprint: type a ticker/name → background episode job, live
 #           progress, scoreboard, holdings, one-click auto-update, downloads.
@@ -30,6 +30,26 @@ def admin_only(fn):
     @login_required
     def wrapper(*a, **kw):
         if not getattr(current_user, "is_admin", False):
+            abort(403)
+        return fn(*a, **kw)
+    return wrapper
+
+
+def actor_from_user():
+    from iff.hub import Actor
+    return Actor(name=getattr(current_user, "name", "") or getattr(current_user, "email", ""),
+                 email=(getattr(current_user, "email", "") or "").lower(),
+                 is_admin=bool(getattr(current_user, "is_admin", False)))
+
+
+def staff_only(fn):
+    """Admins and assigned portfolio managers."""
+    @wraps(fn)
+    @login_required
+    def wrapper(*a, **kw):
+        from iff.hub import Hub
+        actor = actor_from_user()
+        if not (actor.is_admin or Hub(_ledger()).can_access(actor)):
             abort(403)
         return fn(*a, **kw)
     return wrapper
@@ -66,7 +86,7 @@ def mark():
     return jsonify(rep)
 
 
-def _run_job(job_id: str, params: dict) -> None:
+def _run_job(job_id: str, params: dict, on_done=None) -> None:
     from iff import pipeline
     job = _JOBS[job_id]
     pipeline.set_log_sink(lambda m: job["log"].append(f"{time.strftime('%H:%M:%S')}  {m}"))
@@ -75,6 +95,8 @@ def _run_job(job_id: str, params: dict) -> None:
         try:
             job["manifest"] = pipeline.run_pick(**params)
             job["status"] = "done"
+            if on_done:
+                on_done(job["manifest"])
         except Exception as e:  # noqa: BLE001
             job["status"] = "error"
             job["error"] = str(e)
@@ -102,15 +124,19 @@ def pick():
         "publish": bool(data.get("publish")), "privacy": data.get("privacy", "private"),
         "force_template": bool(data.get("template")),
     }
+    return jsonify({"job_id": start_job(q, params)})
+
+
+def start_job(query: str, params: dict, on_done=None) -> str:
     job_id = uuid.uuid4().hex[:10]
-    _JOBS[job_id] = {"id": job_id, "query": q, "status": "queued", "log": [], "manifest": None,
-                     "error": None, "created": time.time()}
-    threading.Thread(target=_run_job, args=(job_id, params), daemon=True).start()
-    return jsonify({"job_id": job_id})
+    _JOBS[job_id] = {"id": job_id, "query": query, "status": "queued", "log": [],
+                     "manifest": None, "error": None, "created": time.time()}
+    threading.Thread(target=_run_job, args=(job_id, params, on_done), daemon=True).start()
+    return job_id
 
 
 @iff_bp.route("/api/iff/jobs/<job_id>")
-@admin_only
+@staff_only
 def job_status(job_id):
     job = _JOBS.get(job_id)
     if not job:
@@ -119,7 +145,7 @@ def job_status(job_id):
 
 
 @iff_bp.route("/iff/file")
-@admin_only
+@staff_only
 def file():
     p = Path(request.args.get("path", "")).resolve()
     root = config.OUTPUT_DIR.resolve()

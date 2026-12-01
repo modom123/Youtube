@@ -119,6 +119,12 @@
         <span class="icon">🏢</span> Team
       </a>
 
+      {% if is_hub_member %}
+      <span class="sidebar-section-label">Investing</span>
+      <a href="/hub" class="nav-item {% if active_page=='hub' %}active{% endif %}">
+        <span class="icon">🏦</span> Investment Hub
+      </a>
+      {% endif %}
       <span class="sidebar-section-label">Account</span>
       <a href="/billing" class="nav-item {% if active_page=='billing' %}active{% endif %}">
         <span class="icon">💳</span> Billing &amp; Plan
