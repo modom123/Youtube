@@ -384,7 +384,8 @@ def admin_revenue():
     tier_prices = {"free": 0, "starter": 9.99, "creator": 29.99, "pro": 79.99, "agency": 199.99}
     with db.get_conn() as conn:
         rows = conn.execute(
-            "SELECT COALESCE(subscription_tier,'free') AS tier, COUNT(*) AS cnt FROM users GROUP BY tier"
+            "SELECT COALESCE(subscription_tier,'free') AS tier, COUNT(*) AS cnt FROM users "
+            "WHERE COALESCE(is_admin,0)=0 GROUP BY tier"
         ).fetchall()
     breakdown = {}
     mrr = 0
@@ -515,7 +516,10 @@ def admin_health_api():
         for root, _, files in os.walk(upload_dir):
             for f in files:
                 upload_size += os.path.getsize(os.path.join(root, f))
-    disk = shutil.disk_usage("/")
+    # config.DATA_DIR is the mounted persistent disk (20GB on Render), not "/"
+    # (the ephemeral container root) -- that's the volume that actually fills
+    # up with generated video/audio output.
+    disk = shutil.disk_usage(str(config.DATA_DIR))
     return jsonify({
         "db_size_bytes": db_size,
         "upload_size_bytes": upload_size,

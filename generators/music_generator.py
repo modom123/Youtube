@@ -308,7 +308,15 @@ def _try_elevenlabs(
     duration_seconds: int,
     job_dir: Path,
 ) -> Optional[str]:
-    """Generate via ElevenLabs Sound Generation. Returns local file path or None."""
+    """Generate via ElevenLabs Sound Generation. Returns local file path or None.
+
+    This endpoint's real max is 22 seconds (it's an SFX/ambience generator,
+    not a song generator) — the previous 30s clamp exceeded that on every
+    call above ~22s, so ElevenLabs rejected the request every time and this
+    "last resort" fallback silently never worked. Even fixed, this can only
+    ever return a short clip, not a full track — it's a bed/texture layer,
+    not a substitute for a real music-generation provider (Suno/Replicate).
+    """
     key = getattr(config, "ELEVENLABS_API_KEY", "") or ""
     if not key:
         log.info("ElevenLabs: ELEVENLABS_API_KEY not set, skipping")
@@ -320,7 +328,7 @@ def _try_elevenlabs(
             headers={"xi-api-key": key, "Content-Type": "application/json"},
             json={
                 "text": description[:500],
-                "duration_seconds": min(duration_seconds, 30),
+                "duration_seconds": min(max(duration_seconds, 1), 22),
                 "prompt_influence": 0.3,
             },
             timeout=60,
@@ -334,6 +342,94 @@ def _try_elevenlabs(
     except Exception as exc:
         log.warning("ElevenLabs failed: %s", exc)
         return None
+
+
+def generate_background_bed(description: str, duration_seconds: float, output_path: Path) -> Optional[Path]:
+    """A short, looped ElevenLabs Sound-Generation clip sized to exactly
+    duration_seconds — a subtle instrumental bed for things like Ad Lab
+    commercials, not a substitute for a real song. Returns output_path on
+    success, None if ElevenLabs isn't configured or generation fails."""
+    import subprocess
+
+    output_path = Path(output_path)
+    raw = _try_elevenlabs(description, min(int(duration_seconds) or 1, 22), output_path.parent)
+    if not raw:
+        return None
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-stream_loop", "-1", "-i", raw,
+             "-t", str(duration_seconds), "-c:a", "libmp3lame", "-b:a", "192k", str(output_path)],
+            capture_output=True, timeout=60,
+        )
+        if result.returncode == 0 and output_path.exists():
+            return output_path
+        log.warning("Looping background bed failed: %s", result.stderr.decode()[:200])
+    except Exception as exc:
+        log.warning("Looping background bed failed: %s", exc)
+    return None
+
+
+def mix_voice_and_music(voice_path: Path, music_path: Path, output_path: Path, music_vol: float = 0.15) -> Optional[Path]:
+    """Duck background music under a voice track. No padding -- the caller's
+    music is already sized to the voice's duration, and duration=first pins
+    the result to the voice length regardless of tiny mismatches."""
+    import subprocess
+
+    output_path = Path(output_path)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(voice_path), "-i", str(music_path),
+             "-filter_complex",
+             f"[1:a]volume={music_vol}[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2",
+             "-c:a", "libmp3lame", "-b:a", "192k", str(output_path)],
+            capture_output=True, timeout=60,
+        )
+        if result.returncode == 0 and output_path.exists():
+            return output_path
+        log.warning("Voice+music mix failed: %s", result.stderr.decode()[:200])
+    except Exception as exc:
+        log.warning("Voice+music mix failed: %s", exc)
+    return None
+
+
+def trim_audio(input_path: Path, output_path: Path, start: float, duration: float) -> Optional[Path]:
+    """Extract a `duration`-second clip starting at `start` seconds."""
+    import subprocess
+
+    output_path = Path(output_path)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(input_path), "-ss", str(start), "-t", str(duration),
+             "-c:a", "libmp3lame", "-b:a", "192k", str(output_path)],
+            capture_output=True, timeout=30,
+        )
+        if result.returncode == 0 and output_path.exists():
+            return output_path
+        log.warning("Audio trim failed: %s", result.stderr.decode()[:200])
+    except Exception as exc:
+        log.warning("Audio trim failed: %s", exc)
+    return None
+
+
+def set_volume(input_path: Path, output_path: Path, volume: float) -> Optional[Path]:
+    """Re-encode input_path at a flat volume multiplier."""
+    import subprocess
+
+    output_path = Path(output_path)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(input_path), "-filter:a", f"volume={volume}",
+             "-c:a", "libmp3lame", "-b:a", "192k", str(output_path)],
+            capture_output=True, timeout=30,
+        )
+        if result.returncode == 0 and output_path.exists():
+            return output_path
+        log.warning("Volume adjust failed: %s", result.stderr.decode()[:200])
+    except Exception as exc:
+        log.warning("Volume adjust failed: %s", exc)
+    return None
 
 
 # ── Main Engine ────────────────────────────────────────────────────────────────
