@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/config.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-01 11:00 UTC
+# Updated:  2026-12-02 00:45 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
 #           presenter character, and filesystem paths.
@@ -72,6 +72,9 @@ def stamped(name: str, ext: str, dt: datetime | None = None) -> str:
     return f"{name}_{stamp(dt)}.{ext.lstrip('.')}"
 
 
+# No single position may exceed this share of its portfolio (incl. add-ons).
+MAX_POSITION_WEIGHT = 0.20
+
 # ── Portfolios ────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class PortfolioSpec:
@@ -85,7 +88,7 @@ class PortfolioSpec:
     benchmark: dict               # {"SPY": weight, "AGG": weight}
     color: str
     position_weight: float        # default new-position size (fraction of NAV)
-    max_position_weight: float    # cap incl. add-ons
+    max_position_weight: float    # cap per position incl. add-ons (MAX_POSITION_WEIGHT)
     min_positions: int = 26
     max_positions: int = 50
     sector_cap: float = 0.25
@@ -108,7 +111,7 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         benchmark={"SPY": 0.40, "AGG": 0.60},
         color="#2BB3A3",
         position_weight=0.030,
-        max_position_weight=0.045,
+        max_position_weight=MAX_POSITION_WEIGHT,
         fit_rules={"min_yield": 0.03, "max_beta": 1.0},
     ),
     "growth_income": PortfolioSpec(
@@ -122,7 +125,7 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         benchmark={"SPY": 0.60, "AGG": 0.40},
         color="#F2B33D",
         position_weight=0.030,
-        max_position_weight=0.045,
+        max_position_weight=MAX_POSITION_WEIGHT,
         fit_rules={"min_yield": 0.008, "max_yield": 0.04, "min_growth": 0.04},
     ),
     "growth": PortfolioSpec(
@@ -136,7 +139,7 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         benchmark={"SPY": 0.90, "AGG": 0.10},
         color="#6C8CFF",
         position_weight=0.030,
-        max_position_weight=0.050,
+        max_position_weight=MAX_POSITION_WEIGHT,
         fit_rules={"min_growth": 0.10, "max_yield": 0.02},
         allow_commodity_funds=True,          # e.g. GLD as a growth diversifier
     ),
@@ -152,7 +155,7 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         benchmark={"SPY": 1.00, "AGG": 0.00},
         color="#FF6B4A",
         position_weight=0.030,
-        max_position_weight=0.060,
+        max_position_weight=MAX_POSITION_WEIGHT,
         sector_cap=0.35,
         fit_rules={"min_growth": 0.20, "max_yield": 0.015, "min_beta": 1.2},
         allowed_assets=("stock", "etf", "option", "forex", "bond", "commodity"),

@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     tests/test_iff_ledger.py
 # Created:  2026-12-01 04:40 UTC
-# Updated:  2026-12-01 08:50 UTC
+# Updated:  2026-12-02 00:45 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Offline tests for the ledger, auto-update (mark), rules & sizing.
 # ──────────────────────────────────────────────────────────────────────────────
@@ -97,9 +97,12 @@ def test_add_on_and_cap(led):
     pos = led.find_open("growth", "NVDA")
     assert pos["quantity"] == pytest.approx(30 + 12.5)
     assert pos["cost_basis"] == pytest.approx(4500)
-    with pytest.raises(rules.RuleViolation):
+    # Up to 20% of the portfolio in one position is allowed…
+    led.buy("growth", symbol="NVDA", name="NVIDIA", asset_type="stock", price=120.0,
+            amount=15000, sector="Technology")                # 19.5% in total
+    with pytest.raises(rules.RuleViolation, match="cap is 20%"):
         led.buy("growth", symbol="NVDA", name="NVIDIA", asset_type="stock", price=120.0,
-                amount=2000, sector="Technology")  # would breach 5% cap
+                amount=1000, sector="Technology")             # …but not past 20%
 
 
 def test_options_only_in_aggressive_and_expiry_settles(led):
