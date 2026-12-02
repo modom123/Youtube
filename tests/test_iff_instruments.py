@@ -329,7 +329,7 @@ def test_hub_template_parses():
     from pathlib import Path
 
     from jinja2 import Environment
-    src = (Path(__file__).resolve().parent.parent / "templates" / "iff_hub.html").read_text()
+    src = (Path(__file__).resolve().parent.parent / "iff" / "templates" / "iff_hub.html").read_text()
     Environment().parse(src)
 
 

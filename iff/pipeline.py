@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/pipeline.py
 # Created:  2026-12-01 05:25 UTC
-# Updated:  2026-12-01 08:20 UTC
+# Updated:  2026-12-02 01:50 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  End-to-end daily episode: ticker → data → portfolio decision →
 #           trade → script → compliance → charts → voice → video + Shorts +
@@ -354,25 +354,13 @@ def _render(snap, at, spec, key, script: VideoScript, board, led: Ledger, trade_
 
 def _publish(manifest: dict, script: VideoScript, desc: str, privacy: str,
              publish_at: str | None) -> dict:
-    from publishers.youtube_publisher import upload_video
-    flags = compliance.youtube_flags()
-    res = {}
-    _say("uploading episode to YouTube…")
-    res["episode"] = upload_video(
-        Path(manifest["files"]["video"]), script.title, desc, script.tags,
-        thumbnail_path=Path(manifest["files"]["thumbnail"]), privacy=privacy,
-        category_id=flags["category_id"], contains_synthetic_media=flags["contains_synthetic_media"],
-        publish_at=publish_at)
-    res["shorts"] = []
-    ep_url = res["episode"].get("url", "")
-    for sh in manifest.get("shorts", []):
-        sdesc = (compliance.description_header() + f"{sh['title']}\n\nFull episode: {ep_url}"
-                 f"\n\n" + config.DISCLAIMER_TEXT)
-        res["shorts"].append(upload_video(
-            Path(sh["video"]), sh["title"], sdesc, script.tags[:10], privacy=privacy,
-            is_short=True, category_id=flags["category_id"],
-            contains_synthetic_media=flags["contains_synthetic_media"], publish_at=publish_at))
-    return res
+    """Upload now (or schedule at publish_at) via the investing site's channel connection."""
+    from iff import youtube
+    at = datetime.fromisoformat(publish_at) if publish_at else None
+    _say("uploading episode and Shorts to YouTube…")
+    return youtube.publish_manifest(
+        manifest, privacy="public" if at else privacy, episode_at=at,
+        short_times=[at] * len(manifest.get("shorts", [])) if at else None)
 
 
 # ── Queue: one pick per day from a text file ─────────────────────────────────
@@ -481,12 +469,8 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
                 "description": str(desc_path), "job_dir": str(job),
                 "duration_seconds": round(info["duration"], 1), "published": {}}
     if publish:
-        from publishers.youtube_publisher import upload_video
-        flags = compliance.youtube_flags()
-        manifest["published"] = upload_video(mp4, title, desc, ["investing", "portfolio update",
-                                             "model portfolio", "S&P 500"], thumbnail_path=thumb,
-                                             privacy=privacy, category_id=flags["category_id"],
-                                             contains_synthetic_media=True)
+        from iff import youtube
+        manifest["published"] = youtube.publish_weekly(manifest, privacy=privacy)
     (job / config.stamped("WEEKLY_manifest", "json")).write_text(json.dumps(manifest, indent=2))
     _say(f"weekly review → {job}")
     return manifest

@@ -5,8 +5,6 @@
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Offline tests for the daily autopilot and YouTube publishing guard.
 # ──────────────────────────────────────────────────────────────────────────────
-import sys
-import types
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -162,15 +160,19 @@ def test_due_logic(ap, monkeypatch):
 
 
 # ── YouTube guard ────────────────────────────────────────────────────────────
-def test_find_account_matches_channel_handle(monkeypatch):
-    fake_db = types.SimpleNamespace(get_accounts=lambda: [
-        {"platform": "youtube", "username": "@someoneelse", "refresh_token": "r1"},
-        {"platform": "youtube", "username": "@InvestingForTheFuture2050", "refresh_token": "r2",
-         "display_name": "Investing For Your Future"},
-    ])
-    monkeypatch.setitem(sys.modules, "database", fake_db)
+def test_find_account_uses_the_sites_own_channel_store(tmp_path, monkeypatch):
+    from iff.accounts import Accounts
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "yt.db")
+    assert youtube.find_account() is None and not youtube.status()["connected"]
+    Accounts().save_channel(channel_id="UC1", handle="@InvestingForTheFuture2050",
+                            title="Investing For Your Future", subscribers=12,
+                            access_token="a", refresh_token="r2", connected_by="me@x.com")
     assert youtube.find_account()["refresh_token"] == "r2"
     assert youtube.status()["connected"]
+    Accounts().save_channel(channel_id="UC2", handle="@other", title="Other", subscribers=0,
+                            access_token="a", refresh_token="r3", connected_by="me@x.com")
+    st = youtube.status()
+    assert not st["connected"] and "not @investingforthefuture2050" in st["message"]
 
 
 def test_verify_channel_refuses_wrong_channel():

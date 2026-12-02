@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/presenter.py
 # Created:  2026-12-01 05:05 UTC
-# Updated:  2026-12-01 05:05 UTC
+# Updated:  2026-12-02 01:50 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  The AI presenter (Avery Stone): portrait card, voice (edge-tts with
 #           sentence timings for captions), optional HeyGen lip-sync avatar.
@@ -121,16 +121,33 @@ def speak(text: str, mp3: Path, voice: str | None = None, rate: str | None = Non
         except Exception as e:  # noqa: BLE001
             last_err = e
             time.sleep(2 * (attempt + 1))
-    # Fallback to the repo's multi-provider TTS (Google → edge → espeak)
+    # Offline fallback: espeak-ng (installed in the Docker image) → MP3 via ffmpeg
     try:
-        from generators.audio_generator import generate_audio
-        mp3.unlink(missing_ok=True)
-        generate_audio(text, mp3, voice=voice)
+        _espeak(text, mp3)
     except Exception as e:
         raise RuntimeError(f"TTS failed for {mp3.name}: {last_err or e}") from e
     if not mp3.exists() or mp3.stat().st_size < 1000:
         raise RuntimeError(f"TTS produced no audio for {mp3.name} (edge-tts error: {last_err})")
     return []
+
+
+def _espeak(text: str, mp3: Path) -> None:
+    import shutil
+    import subprocess
+    import tempfile
+
+    from iff.video import ffmpeg_bin
+    exe = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not exe:
+        raise RuntimeError("espeak-ng is not installed")
+    mp3.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as td:
+        wav = Path(td) / "speech.wav"
+        subprocess.run([exe, "-v", "en-us", "-s", "160", "-w", str(wav), text], check=True,
+                       capture_output=True, timeout=600)
+        subprocess.run([ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(wav),
+                        "-codec:a", "libmp3lame", "-b:a", "128k", str(mp3)], check=True,
+                       capture_output=True, timeout=600)
 
 
 # ── Optional: HeyGen lip-synced avatar ────────────────────────────────────────

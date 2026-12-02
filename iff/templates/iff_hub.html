@@ -1,7 +1,7 @@
 {# ─────────────────────────────────────────────────────────────────────────────
    File:     templates/iff_hub.html
    Created:  2026-12-01 07:20 UTC
-   Updated:  2026-12-01 12:20 UTC
+   Updated:  2026-12-02 02:25 UTC
    Project:  Investing For Your Future — daily YouTube channel engine
    Purpose:  Investment Hub: 4 portfolios & managers, research, trade tickets,
              decision log, watchlists, decision → episode.
@@ -158,6 +158,13 @@
   <!-- MANAGERS -->
   <section class="hb-pane" id="pane-managers">
     <div class="hb-grid4" id="mgrCards"></div>
+    <div class="hb-card" style="margin-top:16px" id="usersCard"><h3>Team logins</h3>
+      <div class="hb-muted" style="margin-bottom:10px">Accounts for this site only (separate from Social Optimize). A manager needs a login <b>and</b> to be assigned above with the same email.</div>
+      <div class="hb-table-wrap"><table class="hb-table" id="usersTbl"></table></div>
+      <div class="hb-row" style="margin-top:12px"><input id="nuEmail" type="email" placeholder="email"><input id="nuName" placeholder="name">
+        <input id="nuPass" type="password" placeholder="temporary password (10+ chars)"><label class="inline"><input type="checkbox" id="nuAdmin"> Admin</label>
+        <button class="hb-btn" id="nuAdd">Add login</button></div>
+    </div>
     <div class="hb-card" style="margin-top:16px"><h3>Interest rates used for FX carry</h3>
       <p class="hb-muted">Carry for a long BASE/QUOTE position = rate(BASE) − rate(QUOTE), accrued daily on the full notional. Defaults are approximate — verify and update.</p>
       <div class="hb-table-wrap"><table class="hb-table" id="fxTbl"></table></div></div>
@@ -616,6 +623,25 @@ async function loadPublishing() {
   document.querySelectorAll('[data-qmove]').forEach(b => b.onclick = async () => { try { await post('/api/hub/queue', {id: Number(b.dataset.qmove), move: Number(b.dataset.dir)}); loadPublishing(); } catch (e) { toast(e.message, false); } });
 }
 
+// ── team logins ──────────────────────────────────────────────────────────
+function renderUsers() {
+  const card = $('usersCard'); if (!card) return;
+  if (!OV.me.is_admin || !OV.users) { card.style.display = 'none'; return; }
+  card.style.display = '';
+  $('usersTbl').innerHTML = '<thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead><tbody>' + OV.users.map(u => `<tr>
+    <td>${esc(u.email)}</td><td>${esc(u.name)}</td><td>${u.is_admin ? '<b>Admin</b>' : 'Manager'}</td><td class="hb-muted">${esc((u.last_login || '—').slice(0, 16).replace('T', ' '))}</td>
+    <td style="white-space:nowrap">${u.email === OV.me.email ? '<span class="hb-muted">you</span>' : `<button class="hb-btn sm ghost" data-uadmin="${esc(u.email)}" data-to="${u.is_admin ? 0 : 1}">${u.is_admin ? 'Remove admin' : 'Make admin'}</button>
+      <button class="hb-btn sm danger" data-udel="${esc(u.email)}">Delete</button>`}</td></tr>`).join('') + '</tbody>';
+  document.querySelectorAll('[data-uadmin]').forEach(b => b.onclick = async () => {
+    try { await post('/api/hub/users', {action: 'admin', email: b.dataset.uadmin, is_admin: b.dataset.to === '1'}); load(); } catch (e) { toast(e.message, false); } });
+  document.querySelectorAll('[data-udel]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete the login for ' + b.dataset.udel + '?')) return;
+    try { await post('/api/hub/users', {email: b.dataset.udel}, 'DELETE'); load(); } catch (e) { toast(e.message, false); } });
+  $('nuAdd').onclick = async () => {
+    try { await post('/api/hub/users', {action: 'create', email: $('nuEmail').value, name: $('nuName').value, password: $('nuPass').value, is_admin: $('nuAdmin').checked});
+      ['nuEmail', 'nuName', 'nuPass'].forEach(id => { $(id).value = ''; }); $('nuAdmin').checked = false; toast('Login added'); load(); } catch (e) { toast(e.message, false); } };
+}
+
 // ── managers ─────────────────────────────────────────────────────────────
 function renderManagers() {
   const admin = OV.me.is_admin;
@@ -625,7 +651,10 @@ function renderManagers() {
       <input data-f="email" data-k="${esc(p.key)}" placeholder="Login email" value="${esc(p.manager.email || '')}">
       <input data-f="title" data-k="${esc(p.key)}" placeholder="Title" value="${esc(p.manager.title || '')}">
       <textarea data-f="bio" data-k="${esc(p.key)}" placeholder="Short bio (shown on episodes later)">${esc(p.manager.bio || '')}</textarea>
-      <button class="hb-btn" data-save="${esc(p.key)}">Save</button></div>`
+      <button class="hb-btn" data-save="${esc(p.key)}">Save</button>
+      ${p.manager.email ? (p.manager.has_login
+        ? `<div class="hb-muted">✔ Has a login · <input type="password" data-pw="${esc(p.manager.email)}" placeholder="new password" style="width:150px"> <button class="hb-btn sm ghost" data-reset="${esc(p.manager.email)}">Reset password</button></div>`
+        : `<div class="hb-muted">✗ No login yet · <input type="password" data-pw="${esc(p.manager.email)}" placeholder="temporary password" style="width:160px"> <button class="hb-btn sm" data-mklogin="${esc(p.manager.email)}" data-name="${esc(p.manager.name)}">Create login</button></div>`) : ''}</div>`
     : `<div class="hb-big" style="font-size:1.15rem">${esc(p.manager.name)}</div><div class="hb-muted">${esc(p.manager.title || '')}</div><p style="font-size:.88rem">${esc(p.manager.bio || '')}</p>`}
     <div class="hb-muted" style="margin-top:8px">Target ${esc(p.target)} · ${esc(p.allowed_assets.join(', '))}</div></div>`).join('');
   const fx = Object.entries(OV.fx_rates || {}).sort();
@@ -635,6 +664,13 @@ function renderManagers() {
   document.querySelectorAll('[data-fxsave]').forEach(b => b.onclick = async () => {
     const c = b.dataset.fxsave, v = Number(document.querySelector(`[data-fx="${c}"]`).value) / 100;
     try { await post('/api/hub/fx-rates', {currency: c, rate: v}); toast(`${c} rate set to ${(v * 100).toFixed(2)}%`); load(); } catch (e) { toast(e.message, false); } });
+  const pw = email => (document.querySelector(`[data-pw="${email}"]`) || {}).value || '';
+  document.querySelectorAll('[data-mklogin]').forEach(b => b.onclick = async () => {
+    try { await post('/api/hub/users', {action: 'create', email: b.dataset.mklogin, name: b.dataset.name, password: pw(b.dataset.mklogin)});
+      toast(`Login created for ${b.dataset.mklogin} — send them the temporary password`); load(); } catch (e) { toast(e.message, false); } });
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
+    try { await post('/api/hub/users', {action: 'reset', email: b.dataset.reset, password: pw(b.dataset.reset)}); toast('Password reset'); load(); } catch (e) { toast(e.message, false); } });
+  renderUsers();
   document.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
     const k = b.dataset.save, val = f => document.querySelector(`[data-k="${k}"][data-f="${f}"]`).value;
     try { await post('/api/hub/managers', {portfolio: k, name: val('name'), email: val('email'), title: val('title'), bio: val('bio')}); toast('Manager saved'); load(); }

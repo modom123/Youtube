@@ -215,7 +215,7 @@ def test_web_blueprint_routes(tmp_path, monkeypatch):
 
 def test_template_parses():
     from jinja2 import Environment
-    src = (Path(__file__).resolve().parent.parent / "templates" / "iff.html").read_text()
+    src = (Path(__file__).resolve().parent.parent / "iff" / "templates" / "iff.html").read_text()
     Environment().parse(src)
 
 

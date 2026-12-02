@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/hub_web.py
 # Created:  2026-12-01 07:15 UTC
-# Updated:  2026-12-01 11:30 UTC
+# Updated:  2026-12-02 02:20 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Investment Hub web API + page (/hub): portfolios, managers, ticker
 #           lookup & research, trade tickets (preview → buy/sell), decision
@@ -63,7 +63,20 @@ def page():
 @hub_bp.route("/api/hub/overview")
 @staff_only
 def overview():
-    return jsonify(_hub().overview(actor_from_user()))
+    actor = actor_from_user()
+    data = _hub().overview(actor)
+    if actor.is_admin:
+        try:
+            from iff.accounts import Accounts
+            users = Accounts(_ledger()).list()
+            emails = {u["email"] for u in users}
+            for p in data["portfolios"]:
+                p["manager"]["has_login"] = bool(p["manager"].get("email")) and \
+                    p["manager"]["email"] in emails
+            data["users"] = users
+        except Exception as e:  # noqa: BLE001 — accounts only exist on the standalone site
+            log.info("accounts unavailable: %s", e)
+    return jsonify(data)
 
 
 @hub_bp.route("/api/hub/refresh", methods=["POST"])
@@ -427,3 +440,35 @@ def autopilot_run():
     subprocess.Popen(args, cwd=str(config.ROOT_DIR), stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return jsonify({"started": True})
+
+
+
+# ── Site logins (admin) ───────────────────────────────────────────────────────
+@hub_bp.route("/api/hub/users", methods=["GET", "POST", "DELETE"])
+@staff_only
+def users():
+    from iff.accounts import AccountError, Accounts
+    actor = actor_from_user()
+    if not actor.is_admin:
+        return jsonify({"error": "Only an admin can manage logins"}), 403
+    acc = Accounts(_ledger())
+    d = _payload() if request.method != "GET" else {}
+    try:
+        if request.method == "POST":
+            action = d.get("action", "create")
+            if action == "create":
+                acc.create(d.get("email", ""), d.get("name", ""), d.get("password", ""),
+                           is_admin=bool(d.get("is_admin")))
+            elif action == "reset":
+                acc.set_password(d.get("email", ""), d.get("password", ""))
+            elif action == "admin":
+                acc.set_admin(d.get("email", ""), bool(d.get("is_admin")))
+            else:
+                return jsonify({"error": f"Unknown action {action!r}"}), 400
+        elif request.method == "DELETE":
+            if (d.get("email") or "").strip().lower() == actor.email:
+                return jsonify({"error": "You can't delete your own account"}), 400
+            acc.delete(d.get("email", ""))
+    except AccountError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"users": acc.list()})

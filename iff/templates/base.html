@@ -1,0 +1,86 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   File:     iff/templates/base.html
+   Created:  2026-12-02 02:10 UTC
+   Updated:  2026-12-02 03:00 UTC
+   Project:  Investing For Your Future — daily YouTube channel engine
+   Purpose:  Layout for the standalone investing4thefuture.com site (separate
+             from Social Optimize): brand bar, navigation, flash messages,
+             disclaimer footer, dark/light theme tokens.
+   ───────────────────────────────────────────────────────────────────────────── #}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ channel }}{% endblock %}</title>
+  <meta name="description" content="{{ tagline }} {{ mission }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #0b0f17; --bg-card: #121826; --bg-card2: #1a2233; --border: #263049;
+      --white: #f3f5f9; --white-dim: #c7cedb; --red: #d4a73c; --green: #22c55e;
+      --font: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg-primary); color: var(--white); font-family: var(--font); }
+    a { color: var(--red); }
+    .ifs-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+               padding: 12px 24px; border-bottom: 1px solid var(--border); background: #0e1320; position: sticky; top: 0; z-index: 50; }
+    .ifs-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--white); font-weight: 800; letter-spacing: .02em; }
+    .ifs-brand .mark { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+                       background: radial-gradient(circle at 30% 30%, #f1d48b, var(--red)); color: #0b0f17; font-size: 16px; }
+    .ifs-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .ifs-nav a, .ifs-nav button { color: var(--white-dim); text-decoration: none; padding: 8px 12px; border-radius: 10px;
+                                  font-weight: 600; font-size: .92rem; background: none; border: 0; cursor: pointer; font-family: inherit; }
+    .ifs-nav a:hover, .ifs-nav button:hover { background: var(--bg-card2); color: var(--white); }
+    .ifs-nav a.active { color: var(--red); }
+    .ifs-head { padding: 22px 24px 6px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .ifs-head h1 { margin: 0; font-size: 1.35rem; }
+    .ifs-head .sub { color: var(--white-dim); opacity: .8; font-size: .9rem; margin-top: 4px; }
+    main { padding: 14px 24px 40px; max-width: 1500px; margin: 0 auto; }
+    .ifs-flash { margin: 12px 24px 0; padding: 10px 14px; border-radius: 10px; font-size: .92rem; }
+    .ifs-flash.error { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.4); }
+    .ifs-flash.info { background: rgba(34,197,94,.10); border: 1px solid rgba(34,197,94,.35); }
+    footer { border-top: 1px solid var(--border); padding: 18px 24px 28px; color: var(--white-dim); opacity: .75; font-size: .78rem; line-height: 1.5; }
+    footer .row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+    @media (max-width: 640px) { .ifs-top, .ifs-head, main, footer { padding-left: 16px; padding-right: 16px; } }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="ifs-top">
+    <a class="ifs-brand" href="/"><span class="mark">🌱</span> {{ channel }}</a>
+    <nav class="ifs-nav">
+      <a href="/" class="{% if request.path == '/' %}active{% endif %}">Home</a>
+      <a href="{{ youtube_url }}" target="_blank" rel="noopener">YouTube</a>
+      {% if current_user.is_authenticated %}
+        {% if is_hub_member %}<a href="/hub" class="{% if request.path.startswith('/hub') %}active{% endif %}">Investment Hub</a>{% endif %}
+        {% if current_user.is_admin %}<a href="/iff" class="{% if request.path.startswith('/iff') %}active{% endif %}">Studio</a>{% endif %}
+        <form method="post" action="/logout" style="display:inline;margin:0"><button type="submit" title="{{ current_user.email }}">Sign out</button></form>
+      {% else %}
+        <a href="/login">Team sign in</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="ifs-flash {{ 'error' if cat == 'error' else 'info' }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+
+  {% block page_head %}
+  <div class="ifs-head">
+    <div><h1>{% block topbar_title %}{{ channel }}{% endblock %}</h1><div class="sub">{% block topbar_sub %}{% endblock %}</div></div>
+    <div>{% block topbar_actions %}{% endblock %}</div>
+  </div>
+  {% endblock %}
+
+  <main>{% block content %}{% endblock %}</main>
+
+  <footer>
+    <div class="row"><b>{{ channel }}</b><span>{{ mission }}</span><a href="{{ youtube_url }}" target="_blank" rel="noopener">YouTube</a></div>
+    <div>{{ disclaimer | replace('This video is for', 'This site is for') }}</div>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

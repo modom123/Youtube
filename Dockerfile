@@ -41,4 +41,8 @@ ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 EXPOSE 5000
 
-CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:app"]
+# One image, two sites. APP_MODULE selects which app this service runs:
+#   app:app         → Social Optimize (default)
+#   iff.server:app  → Investing For Your Future (investing4thefuture.com)
+ENV APP_MODULE=app:app
+CMD ["sh", "-c", "exec gunicorn -c gunicorn.conf.py \"$APP_MODULE\""]

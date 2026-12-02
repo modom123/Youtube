@@ -1,28 +1,27 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/youtube.py
 # Created:  2026-12-01 11:05 UTC
-# Updated:  2026-12-01 11:05 UTC
+# Updated:  2026-12-02 01:45 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Publish to @investingforthefuture2050: credentials from the channel
-#           connected in the dashboard, channel-identity guard, scheduled
-#           (publishAt) uploads for the episode + Shorts, caption upload.
+#           connected on the investing site (Hub → Publishing → Connect
+#           YouTube), channel-identity guard, scheduled uploads, captions.
 # ──────────────────────────────────────────────────────────────────────────────
 """YouTube publishing for the channel.
 
-Credentials come from the YouTube account connected in the dashboard
-(Accounts → Connect YouTube, stored in `social_accounts`), matched by the
-channel handle in config.YOUTUBE_CHANNEL_HANDLE. Before every upload the
-authenticated channel is checked, so the engine can never post to another
-channel connected in the same dashboard.
+Credentials come from the channel connected on the investing site itself
+(Hub → Publishing → Connect YouTube, stored by `iff.accounts`). Before every
+upload the authenticated channel's handle is checked against
+config.YOUTUBE_CHANNEL_HANDLE, so the engine can never post to another channel.
 """
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime
 from pathlib import Path
 
 from iff import compliance, config
+from iff.upload import upload_video
 
 log = logging.getLogger("iff.youtube")
 
@@ -36,20 +35,25 @@ def _norm(handle: str) -> str:
 
 
 def find_account() -> dict | None:
-    """The connected dashboard account for our channel handle (or None)."""
+    """The connected channel's stored tokens (or None)."""
     try:
-        import database as db
-        rows = db.get_accounts()
+        from iff.accounts import Accounts
+        ch = Accounts().channel()
     except Exception as e:  # noqa: BLE001
-        log.warning("cannot read connected accounts: %s", e)
+        log.warning("cannot read the connected channel: %s", e)
         return None
-    want = _norm(config.YOUTUBE_CHANNEL_HANDLE)
-    for r in rows:
-        if r.get("platform") != "youtube" or not r.get("refresh_token"):
-            continue
-        if want in (_norm(r.get("username")), _norm(r.get("display_name"))):
-            return r
+    if ch and ch.get("refresh_token"):
+        return ch
     return None
+
+
+def credentials(acct: dict):
+    import google.oauth2.credentials
+    return google.oauth2.credentials.Credentials(
+        token=acct.get("access_token"), refresh_token=acct.get("refresh_token"),
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=config.YOUTUBE_CLIENT_ID, client_secret=config.YOUTUBE_CLIENT_SECRET,
+        scopes=config.YOUTUBE_SCOPES)
 
 
 def service():
@@ -57,18 +61,10 @@ def service():
     acct = find_account()
     if not acct:
         raise YouTubeError(
-            f"YouTube channel {config.YOUTUBE_CHANNEL_HANDLE} is not connected. In the dashboard "
-            "go to Accounts → Connect YouTube and sign in with the channel's Google account.")
-    import google.oauth2.credentials
+            f"YouTube channel {config.YOUTUBE_CHANNEL_HANDLE} is not connected. Open Hub → "
+            "Publishing → Connect YouTube and sign in with the channel's Google account.")
     import googleapiclient.discovery
-
-    import config as app_config
-    creds = google.oauth2.credentials.Credentials(
-        token=acct.get("access_token"), refresh_token=acct.get("refresh_token"),
-        token_uri="https://oauth2.googleapis.com/token",
-        client_id=app_config.YOUTUBE_CLIENT_ID, client_secret=app_config.YOUTUBE_CLIENT_SECRET,
-        scopes=app_config.YOUTUBE_SCOPES)
-    return googleapiclient.discovery.build("youtube", "v3", credentials=creds,
+    return googleapiclient.discovery.build("youtube", "v3", credentials=credentials(acct),
                                            cache_discovery=False)
 
 
@@ -91,14 +87,19 @@ def verify_channel(yt) -> dict:
 def status() -> dict:
     """Connection status for the Hub (never raises)."""
     out = {"handle": config.YOUTUBE_CHANNEL_HANDLE, "connected": False,
-           "client_configured": bool(os.getenv("YOUTUBE_CLIENT_ID"))}
+           "client_configured": bool(config.YOUTUBE_CLIENT_ID and config.YOUTUBE_CLIENT_SECRET)}
     acct = find_account()
     if not acct:
-        out["message"] = ("Not connected. Accounts → Connect YouTube, then sign in with the "
-                          f"Google account that owns {config.YOUTUBE_CHANNEL_HANDLE}.")
+        out["message"] = ("Not connected. Click Connect YouTube and sign in with the Google "
+                          f"account that owns {config.YOUTUBE_CHANNEL_HANDLE}.")
         return out
-    out.update(connected=True, account=acct.get("display_name") or acct.get("username"),
-               subscribers=acct.get("followers"))
+    ok = _norm(acct.get("handle")) == _norm(config.YOUTUBE_CHANNEL_HANDLE)
+    out.update(connected=ok, account=acct.get("title"), handle_connected=acct.get("handle"),
+               subscribers=acct.get("subscribers"), updated_at=acct.get("updated_at"))
+    if not ok:
+        out["message"] = (f"Connected channel is {acct.get('handle') or acct.get('title')}, not "
+                          f"{config.YOUTUBE_CHANNEL_HANDLE}. Connect again with the right "
+                          "Google account.")
     return out
 
 
@@ -123,7 +124,6 @@ def publish_manifest(manifest: dict, *, privacy: str = "public",
                      captions: bool = True, yt=None) -> dict:
     """Upload a rendered pick (episode + Shorts). With privacy='public' and times
     given, videos upload as private and YouTube publishes them at those times."""
-    from publishers.youtube_publisher import upload_video
     yt = yt or service()
     channel = verify_channel(yt)
     flags = compliance.youtube_flags()
@@ -131,12 +131,12 @@ def publish_manifest(manifest: dict, *, privacy: str = "public",
     up_privacy = "private" if schedule else privacy
     desc = Path(manifest["files"]["description"]).read_text()
     res: dict = {"channel": channel, "shorts": []}
-    ep = upload_video(Path(manifest["files"]["video"]), manifest["title"], desc,
+    ep = upload_video(yt, Path(manifest["files"]["video"]), manifest["title"], desc,
                       manifest.get("tags", []),
                       thumbnail_path=Path(manifest["files"]["thumbnail"]),
                       privacy=up_privacy, category_id=flags["category_id"],
                       contains_synthetic_media=flags["contains_synthetic_media"],
-                      publish_at=_rfc3339(episode_at) if schedule else None, service=yt)
+                      publish_at=_rfc3339(episode_at) if schedule else None)
     ep["publish_at"] = _rfc3339(episode_at) if schedule else None
     res["episode"] = ep
     if captions and manifest["files"].get("captions"):
@@ -151,11 +151,12 @@ def publish_manifest(manifest: dict, *, privacy: str = "public",
         at = times[i] if schedule and i < len(times) else None
         sdesc = (compliance.description_header() + f"{sh['title']}\n\nFull episode: "
                  f"{ep['url']}\n\n" + config.DISCLAIMER_TEXT)
-        r = upload_video(Path(sh["video"]), sh["title"], sdesc, manifest.get("tags", [])[:10],
+        r = upload_video(yt, Path(sh["video"]), sh["title"], sdesc,
+                         manifest.get("tags", [])[:10],
                          privacy="private" if at else privacy, is_short=True,
                          category_id=flags["category_id"],
                          contains_synthetic_media=flags["contains_synthetic_media"],
-                         publish_at=_rfc3339(at), service=yt)
+                         publish_at=_rfc3339(at))
         r["publish_at"] = _rfc3339(at)
         res["shorts"].append(r)
     return res
@@ -163,18 +164,17 @@ def publish_manifest(manifest: dict, *, privacy: str = "public",
 
 def publish_weekly(manifest: dict, *, privacy: str = "public",
                    at: datetime | None = None, yt=None) -> dict:
-    from publishers.youtube_publisher import upload_video
     yt = yt or service()
     verify_channel(yt)
     flags = compliance.youtube_flags()
     schedule = privacy == "public" and at is not None
     desc = Path(manifest["description"]).read_text()
-    r = upload_video(Path(manifest["video"]), manifest["title"], desc,
+    r = upload_video(yt, Path(manifest["video"]), manifest["title"], desc,
                      ["investing", "portfolio update", "model portfolio", "S&P 500"],
                      thumbnail_path=Path(manifest["thumbnail"]),
                      privacy="private" if schedule else privacy,
                      category_id=flags["category_id"],
                      contains_synthetic_media=flags["contains_synthetic_media"],
-                     publish_at=_rfc3339(at) if schedule else None, service=yt)
+                     publish_at=_rfc3339(at) if schedule else None)
     r["publish_at"] = _rfc3339(at) if schedule else None
     return r

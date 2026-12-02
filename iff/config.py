@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/config.py
 # Created:  2026-12-01 04:00 UTC
-# Updated:  2026-12-02 00:45 UTC
+# Updated:  2026-12-02 01:30 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Portfolio definitions, benchmark blends, sizing rules, brand,
 #           presenter character, and filesystem paths.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 # ── Channel ───────────────────────────────────────────────────────────────────
 CHANNEL_NAME = "Investing For Your Future"
-CHANNEL_TAGLINE = "Three real-dollar model portfolios. One new investment every day."
+CHANNEL_TAGLINE = "Four $100,000 model portfolios. One new investment every day."
 INCEPTION_DATE = date(2026, 12, 1)
 STARTING_CAPITAL = 100_000.00
 
@@ -58,6 +58,39 @@ SCHEDULE_DEFAULTS = {
     "weekly_time": "10:00",
     "upload_captions": True,
 }
+
+# ── Standalone web app (investing4thefuture.com) ──────────────────────────────
+# Public address of THIS app — used for login redirects and the YouTube OAuth
+# callback (BASE_URL + /oauth/youtube/callback must be allowed in Google Cloud).
+BASE_URL = os.getenv("IFF_BASE_URL", SITE_URL).rstrip("/")
+YOUTUBE_CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID", "")
+YOUTUBE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET", "")
+YOUTUBE_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",   # captions upload
+]
+YOUTUBE_URL = f"https://www.youtube.com/{os.getenv('IFF_YOUTUBE_CHANNEL', '@investingforthefuture2050')}"
+
+
+def secret_key() -> str:
+    """Session-signing key: IFF_SECRET_KEY / SECRET_KEY env, else a key persisted
+    on the data disk (generated once)."""
+    env = os.getenv("IFF_SECRET_KEY") or os.getenv("SECRET_KEY")
+    if env:
+        return env
+    f = DATA_DIR / ".iff_secret_key"
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if f.exists() and len(f.read_text().strip()) >= 32:
+            return f.read_text().strip()
+        key = os.urandom(32).hex()
+        f.write_text(key)
+        f.chmod(0o600)
+        return key
+    except OSError:
+        return os.urandom(32).hex()
+
 
 # ── AI ────────────────────────────────────────────────────────────────────────
 CLAUDE_MODEL = os.getenv("IFF_CLAUDE_MODEL", "claude-opus-5-5")

@@ -1,0 +1,20 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   File:     iff/templates/login.html
+   Created:  2026-12-02 02:15 UTC
+   Updated:  2026-12-02 02:15 UTC
+   Project:  Investing For Your Future — daily YouTube channel engine
+   Purpose:  Team sign-in (admins and portfolio managers).
+   ───────────────────────────────────────────────────────────────────────────── #}
+{% extends "base.html" %}
+{% block title %}Team sign in — {{ channel }}{% endblock %}
+{% block topbar_title %}Team sign in{% endblock %}
+{% block topbar_sub %}For admins and portfolio managers. Accounts are created by an admin.{% endblock %}
+{% block content %}
+{% include "_auth_style.html" %}
+<form method="post" class="auth">
+  <label>Email<input name="email" type="email" autocomplete="username" required autofocus></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+  <label class="inline"><input type="checkbox" name="remember" value="1"> Keep me signed in</label>
+  <button type="submit">Sign in</button>
+</form>
+{% endblock %}

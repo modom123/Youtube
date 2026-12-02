@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # File:     iff/cli.py
 # Created:  2026-12-01 05:35 UTC
-# Updated:  2026-12-01 10:35 UTC
+# Updated:  2026-12-02 02:35 UTC
 # Project:  Investing For Your Future — daily YouTube channel engine
 # Purpose:  Command line: init, pick, mark (auto-update), scoreboard, holdings,
 #           trades, sell, weekly, queue, export.
@@ -505,6 +505,62 @@ def queue_import():
     """Move lines from data/iff/pick_queue.txt into the autopilot queue."""
     from iff.schedule import Autopilot
     console.print(f"imported {Autopilot(_ledger()).import_queue_file()} picks")
+
+
+@cli.group()
+def users():
+    """Logins for the investing site (separate from Social Optimize)."""
+
+
+@users.command("add")
+@click.argument("email")
+@click.option("--name", default="")
+@click.option("--admin", is_flag=True, help="Give admin rights")
+@click.password_option(help="10+ characters")
+def users_add(email, name, admin, password):
+    from iff.accounts import AccountError, Accounts
+    try:
+        u = Accounts(_ledger()).create(email, name, password, is_admin=admin)
+    except AccountError as e:
+        console.print(f"[red]{e}[/red]")
+        sys.exit(1)
+    console.print(f"[green]Created[/green] {u.email} ({'admin' if u.is_admin else 'manager'})")
+
+
+@users.command("list")
+def users_list():
+    from iff.accounts import Accounts
+    t = Table(title="Investing site logins")
+    for c in ("Email", "Name", "Role", "Last sign-in"):
+        t.add_column(c)
+    for u in Accounts(_ledger()).list():
+        t.add_row(u["email"], u["name"], "admin" if u["is_admin"] else "manager",
+                  u["last_login"] or "—")
+    console.print(t)
+
+
+@users.command("reset")
+@click.argument("email")
+@click.password_option(help="New password, 10+ characters")
+def users_reset(email, password):
+    from iff.accounts import AccountError, Accounts
+    try:
+        Accounts(_ledger()).set_password(email, password)
+    except AccountError as e:
+        console.print(f"[red]{e}[/red]")
+        sys.exit(1)
+    console.print("Password updated")
+
+
+@cli.command()
+@click.option("--port", default=5050, show_default=True)
+def serve(port):
+    """Run the investing site locally (development server)."""
+    import os
+    if not os.getenv("IFF_BASE_URL"):
+        config.BASE_URL = f"http://localhost:{port}"     # config is already loaded
+    from iff.server import create_app
+    create_app().run(host="127.0.0.1", port=port, debug=False)
 
 
 @cli.command()
