@@ -1,7 +1,7 @@
 <!--
   File:     docs/DEPLOY_RAILWAY_2026-12-01_2215.md
   Created:  2026-12-01 22:15 UTC
-  Updated:  2026-12-01 22:15 UTC
+  Updated:  2026-12-02 01:00 UTC
   Project:  Social Optimize / Investing For Your Future
   Purpose:  Move the app from Render to Railway: setup, variables, volume,
             domain, data migration, verification.
@@ -51,7 +51,9 @@ Leave `PORT` unset; Railway provides it.
 ## 4. Domain
 1. Service → **Settings → Networking → Generate Domain** gives you a `*.up.railway.app` URL for testing.
 2. To keep **socialoptimize.online**: add it as a **Custom Domain** there, then create the DNS record Railway shows (usually a CNAME) at your domain registrar. HTTPS is issued automatically.
-3. If you keep the same domain, every OAuth redirect URI (YouTube `…/oauth/youtube/callback`, TikTok, Meta, etc.) and the Stripe webhook URL stay valid. If the domain changes, update each one in that provider's console **and** update `APP_BASE_URL`.
+3. **investing4thefuture.com** (the channel's own domain): add it as a second custom domain on the same service, with the DNS record Railway shows. Railway serves the app on both domains. Video descriptions already link to it (`IFF_SITE_URL`, default `https://investing4thefuture.com`).
+   - `APP_BASE_URL` must be the **one** domain you sign in and click "Connect YouTube" from, because login return addresses are built from it. To make investing4thefuture.com the main address, set `APP_BASE_URL=https://investing4thefuture.com` and add `https://investing4thefuture.com/oauth/youtube/callback` (and the other providers' callback URLs) as allowed redirect URIs in each provider's console.
+4. If you keep the same domain, every OAuth redirect URI (YouTube `…/oauth/youtube/callback`, TikTok, Meta, etc.) and the Stripe webhook URL stay valid. If the domain changes, update each one in that provider's console **and** update `APP_BASE_URL`.
 
 ## 5. Bring data over from Render (only if you need it)
 Render's disk at `/data` held rendered videos and any portfolio ledger (`/data/iff/iff_ledger.db`). Users, accounts, jobs and CRM data live in Supabase and are **not** affected.

@@ -143,24 +143,30 @@ def size_position(ledger: Ledger, key: str, snap: Snapshot, tag: str = "core",
     cash = ledger.portfolio(key)["cash"]
     at = asset_type_of(snap)
     lim = spec.risk_limits
+    def suggest(name: str, fallback: float) -> float:
+        """Default offered size: the *_suggest value, never above the hard cap."""
+        cap = lim.get(f"{name}_max" if name == "special_situation" else f"{name}_position_max",
+                      fallback)
+        return min(lim.get(f"{name}_suggest", fallback), cap)
+
     if at == "option":
-        target = nav * lim.get("option_position_max", 0.02)
+        target = nav * suggest("option", 0.02)
     elif at == "forex":
         lev = max(1.0, float(leverage or 1))
-        target = min(nav * lim.get("forex_margin_max", 0.03),
+        target = min(nav * min(lim.get("forex_suggest", 0.03), lim.get("forex_margin_max", 0.03)),
                      nav * lim.get("forex_position_max", 0.30) / lev)
     elif at == "commodity":
         lev = max(1.0, float(leverage or 1))
         target = min(nav * lim.get("commodity_margin_max", 0.03),
                      nav * lim.get("commodity_position_max", 0.15) / lev)
     elif at == "bond":
-        target = nav * lim.get("bond_position_max", spec.position_weight)
+        target = nav * suggest("bond", spec.position_weight)
     elif direction == -1:
-        target = nav * lim.get("short_position_max", 0.03)
+        target = nav * suggest("short", 0.03)
     elif tag == "ipo":
         target = nav * lim.get("ipo_position_max", spec.position_weight)
     elif tag == "special_situation":
-        target = nav * min(spec.position_weight, lim.get("special_situation_max", 0.05))
+        target = nav * min(spec.position_weight, suggest("special_situation", 0.05))
     else:
         target = nav * spec.position_weight
     existing = ledger.find_open(key, snap.ticker)

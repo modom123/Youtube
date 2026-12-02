@@ -114,10 +114,10 @@ def test_options_only_in_aggressive_and_expiry_settles(led):
     r = led.buy("aggressive", symbol="AAPL270115C00200000", name="AAPL call",
                 asset_type="option", price=5.0, quantity=3, option=opt)
     assert r.amount == pytest.approx(1500)
-    # premium cap: 2% of NAV
+    # premium cap: 10% of NAV per option position
     with pytest.raises(rules.RuleViolation):
         led.buy("aggressive", symbol="AAPL270115C00210000", name="AAPL call 2",
-                asset_type="option", price=10.0, quantity=3,
+                asset_type="option", price=40.0, quantity=3,
                 option={**opt, "strike": 210.0})
     # Expire: underlying finishes at 212 → intrinsic 12 × 100 × 3 = 3,600
     led.feed.prices["AAPL"] = 212.0

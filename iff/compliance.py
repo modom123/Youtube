@@ -133,6 +133,7 @@ def description_footer(ticker: str, portfolio_name: str) -> str:
     return (
         f"\n\n—\n📈 Today's pick: {ticker} → {portfolio_name}\n"
         f"🗂 {config.CHANNEL_NAME}: {config.CHANNEL_TAGLINE}\n"
+        f"🌐 Website: {config.SITE_URL}\n"
         "Four $100,000 model portfolios launched Dec 1, 2026 — The Paycheck (income), "
         "The Compounder (growth & income), The Builder (growth) and The Maverick "
         "(aggressive growth) — tracked daily against the S&P 500 and the "

@@ -82,7 +82,7 @@ def test_short_not_allowed_outside_aggressive(led):
 def test_short_cap(led):
     with pytest.raises(rules.RuleViolation):
         led.buy("aggressive", symbol="XYZ", name="XYZ", asset_type="stock", price=50,
-                amount=5000, direction=-1)      # > 3% of NAV
+                amount=11000, direction=-1)     # > 10% of NAV
 
 
 # ── AUD/JPY: 3,000 units, carry, capital P&L, leverage ──────────────────────
@@ -138,9 +138,9 @@ def test_leverage_limits(led):
     with pytest.raises(rules.RuleViolation):            # 20x > 10x max
         led.buy("aggressive", symbol="AUDJPY=X", name="AUD/JPY", asset_type="forex",
                 price=100.0, amount=1000, leverage=20, fx=AUDJPY)
-    with pytest.raises(rules.RuleViolation):            # margin 4% > 3% cap
+    with pytest.raises(rules.RuleViolation):            # margin 11% > 10% cap
         led.buy("aggressive", symbol="AUDJPY=X", name="AUD/JPY", asset_type="forex",
-                price=100.0, amount=4000, leverage=5, fx=AUDJPY)
+                price=100.0, amount=11000, leverage=5, fx=AUDJPY)
 
 
 def test_sizing_forex_margin_at_10x(led):
@@ -422,3 +422,44 @@ def test_reasons_shown_on_position_and_csv(led):
     assert led.position_report("growth", "NVDA")["position"]["reasons"][0] == "Market leader"
     with pytest.raises(HubError):                                  # reasons too long
         hub.buy(ADMIN, "growth", "NVDA", "", snap=snap, reasons=["x" * 200, "b", "c"])
+
+
+
+# ── Position limits (10% per position for options, shorts, FX, bonds, special situations)
+def test_ten_percent_limits_and_small_suggestions(led):
+    lim = config.PORTFOLIOS["aggressive"].risk_limits
+    for k in ("option_position_max", "short_position_max", "forex_margin_max",
+              "bond_position_max", "special_situation_max"):
+        assert lim[k] == 0.10, k
+    # totals unchanged
+    assert (lim["option_total_max"], lim["short_total_max"], lim["forex_total_max"],
+            lim["bond_total_max"]) == (0.25, 0.25, 1.00, 0.30)
+    # 10% short, 10% bond, 10% special situation are accepted…
+    led.buy("aggressive", symbol="XYZ", name="XYZ", asset_type="stock", price=50,
+            amount=10_000, direction=-1)
+    led.buy("aggressive", symbol="HY1", name="HY bond", asset_type="bond", price=95,
+            amount=10_000, bond={"coupon": 0.08, "maturity": "2031-01-01"})
+    led.buy("aggressive", symbol="SPIN", name="Spin-off", asset_type="stock", price=20,
+            amount=9_900, tag="special_situation")
+    # …a full 10% FX margin at 10:1 = 100% notional, which fills the FX total
+    led.buy("aggressive", symbol="AUDJPY=X", name="AUD/JPY", asset_type="forex",
+            price=100.0, amount=9_900, leverage=10, fx=AUDJPY)
+    with pytest.raises(rules.RuleViolation, match="Gross FX notional"):
+        led.buy("aggressive", symbol="EURUSD=X", name="EUR/USD", asset_type="forex",
+                price=1.1, amount=500, leverage=10,
+                fx={"base": "EUR", "quote": "USD", "base_usd": 1.1, "quote_usd": 1.0})
+    # suggested sizes stay modest
+    opt = Snapshot(ticker="AAPL270115C00250000", name="c", quote_type="OPTION", as_of="x",
+                   price=5.0)
+    stock = Snapshot(ticker="ABC", name="ABC", quote_type="EQUITY", as_of="x", price=10.0)
+    nav = led.nav("aggressive")
+    assert rules.size_position(led, "aggressive", opt) == pytest.approx(nav * 0.02, abs=1)
+    assert rules.size_position(led, "aggressive", stock, direction=-1) == \
+        pytest.approx(nav * 0.03, abs=1)
+
+
+def test_site_url_in_descriptions():
+    from iff import compliance
+    assert config.SITE_URL == "https://investing4thefuture.com"
+    assert "🌐 Website: https://investing4thefuture.com" in \
+        compliance.description_footer("NVDA", "The Builder Portfolio")

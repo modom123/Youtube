@@ -39,6 +39,9 @@ OUTPUT_DIR = Path(os.getenv("IFF_OUTPUT_DIR") or
 ASSETS_DIR = Path(os.getenv("IFF_ASSETS_DIR", ROOT_DIR / "iff" / "assets"))
 QUEUE_FILE = Path(os.getenv("IFF_QUEUE_FILE", DATA_DIR / "pick_queue.txt"))
 
+# Public website for the channel (linked from every video description).
+SITE_URL = os.getenv("IFF_SITE_URL", "https://investing4thefuture.com").rstrip("/")
+
 # ── YouTube channel & daily schedule ──────────────────────────────────────────
 YOUTUBE_CHANNEL_HANDLE = os.getenv("IFF_YOUTUBE_CHANNEL", "@investingforthefuture2050")
 SCHEDULE_TZ = os.getenv("IFF_SCHEDULE_TZ", "America/New_York")
@@ -163,21 +166,25 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
         allow_commodity_funds=True,
         risk_limits={
             # Options: LONG calls/puts only (max loss = premium paid).
-            "option_position_max": 0.02,     # premium per position, of NAV
+            "option_position_max": 0.10,     # premium per position, of NAV
+            "option_suggest": 0.02,          # default size offered on the trade ticket
             "option_total_max": 0.25,        # all option premium at cost, of NAV
             "option_min_days": 21,           # no lottery tickets expiring < 3 weeks
             # Forex: any major pair incl. crosses, margin account up to 10:1.
             # margin (cash set aside) = notional / leverage; P&L and carry on full notional.
             "forex_max_leverage": 10.0,
-            "forex_margin_max": 0.03,        # margin per pair, of NAV
-            "forex_position_max": 0.30,      # notional per pair, of NAV
+            "forex_margin_max": 0.10,        # margin per pair, of NAV
+            "forex_position_max": 1.00,      # notional per pair, of NAV (10% margin × 10:1)
+            "forex_suggest": 0.03,           # default margin offered on the trade ticket
             "forex_total_max": 1.00,         # gross FX notional, of NAV
             "forex_stop_out": 0.50,          # auto-close when 50% of the margin is lost
             # Short sales (stocks/ETFs): proceeds held as cash, borrow fee accrues daily.
-            "short_position_max": 0.03,      # per short, of NAV, at entry
+            "short_position_max": 0.10,      # per short, of NAV, at entry
+            "short_suggest": 0.03,
             "short_total_max": 0.25,         # gross short exposure, marked daily
             # High-yield bonds (individual issues, manual or market priced).
-            "bond_position_max": 0.05,
+            "bond_position_max": 0.10,
+            "bond_suggest": 0.05,
             "bond_total_max": 0.30,
             # Commodities (front-month futures prices; long or short), margin up to 5:1.
             # Futures: Maverick ONLY. Commodity ETFs: Builder + Maverick.
@@ -186,7 +193,8 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
             "commodity_position_max": 0.15,  # notional per commodity, of NAV
             "commodity_total_max": 0.40,     # gross commodity notional, of NAV
             "ipo_position_max": 0.03,
-            "special_situation_max": 0.05,
+            "special_situation_max": 0.10,
+            "special_situation_suggest": 0.03,
         },
     ),
 }
