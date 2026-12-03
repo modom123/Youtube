@@ -160,17 +160,6 @@ app.register_blueprint(sales_bp)
 app.register_blueprint(hermes_bp)
 app.register_blueprint(whop_bp)
 
-# Investing For Your Future — daily pick studio (/iff)
-from iff.hub_web import hub_bp
-from iff.web import iff_bp
-
-app.register_blueprint(iff_bp)
-app.register_blueprint(hub_bp)
-# Daily YouTube autopilot (Investment Hub → Publishing). Enabled with IFF_SCHEDULER=1.
-from iff.schedule import start_background_scheduler
-
-start_background_scheduler()
-
 # ── Database boot: never let a down/slow database kill the web process ───────
 # If init fails, the app still binds and serves a clear 503 while a background
 # thread retries — instead of the worker dying and Render returning a bare 502
