@@ -1,0 +1,152 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   File:     templates/iff.html
+   Created:  2026-12-01 06:00 UTC
+   Updated:  2026-12-01 06:00 UTC
+   Project:  Investing For Your Future — daily YouTube channel engine
+   Purpose:  Studio page: enter today's pick, watch progress, see scoreboard.
+   ───────────────────────────────────────────────────────────────────────────── #}
+{% extends "base.html" %}
+{% block title %}{{ channel }} — Studio{% endblock %}
+{% block topbar_title %}📈 {{ channel }}{% endblock %}
+{% block topbar_sub %}Four $100k model portfolios · one pick a day · presented by {{ presenter.name }}{% endblock %}
+{% block content %}
+<style>
+  .iff-grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:20px; }
+  @media (max-width: 900px) { .iff-grid { grid-template-columns: 1fr; } }
+  .iff-card { background: var(--card, #151a23); border:1px solid var(--border, #2a3140); border-radius:14px; padding:20px; }
+  .iff-card h3 { margin:0 0 12px; font-size:1.05rem; }
+  .iff-row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .iff-row input[type=text], .iff-row input[type=number], .iff-row select { flex:1; min-width:140px; padding:10px 12px; border-radius:10px; border:1px solid var(--border,#2a3140); background:transparent; color:inherit; font-size:1rem; }
+  .iff-row label { display:flex; align-items:center; gap:6px; font-size:.9rem; opacity:.9; }
+  .iff-btn { padding:10px 18px; border-radius:10px; border:0; background:#D4A73C; color:#0B1F3A; font-weight:700; cursor:pointer; }
+  .iff-btn.secondary { background:transparent; color:inherit; border:1px solid var(--border,#2a3140); }
+  .iff-log { font-family: ui-monospace, monospace; font-size:.82rem; white-space:pre-wrap; max-height:340px; overflow:auto; background:rgba(0,0,0,.25); border-radius:10px; padding:12px; min-height:80px; }
+  .iff-table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  .iff-table th, .iff-table td { padding:8px 6px; border-bottom:1px solid var(--border,#2a3140); text-align:right; }
+  .iff-table th:first-child, .iff-table td:first-child { text-align:left; }
+  .up { color:#2EB67D; } .down { color:#E5484D; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .iff-files a { display:inline-block; margin:4px 8px 4px 0; }
+  .muted { opacity:.7; font-size:.85rem; }
+  .table-wrap { overflow-x:auto; }
+</style>
+
+<div class="iff-grid">
+  <div class="iff-card">
+    <h3>Today's pick</h3>
+    <div class="iff-row">
+      <input id="q" type="text" placeholder="Ticker, name, option (AAPL 2027-06-18 C 250) or pair (EUR/USD)">
+    </div>
+    <div class="iff-row">
+      <select id="pf">
+        <option value="">Auto-choose portfolio</option>
+        {% for k, p in portfolios.items() %}<option value="{{ k }}">{{ p.name }} ({{ p.target_return }})</option>{% endfor %}
+      </select>
+      <input id="amt" type="number" min="0" step="100" placeholder="Amount $ (auto)">
+    </div>
+    <div class="iff-row">
+      <label><input id="special" type="checkbox"> Special situation</label>
+      <label><input id="shortfx" type="checkbox"> Forex: short base</label>
+      <label><input id="notrade" type="checkbox"> Research only</label>
+      <label><input id="publish" type="checkbox"> Upload to YouTube</label>
+      <select id="privacy" style="max-width:140px"><option>private</option><option>unlisted</option><option>public</option></select>
+    </div>
+    <div class="iff-row">
+      <input id="thesis" type="text" placeholder="One-line thesis (optional)">
+    </div>
+    <div class="iff-row">
+      <button class="iff-btn" id="go">Create episode</button>
+      <button class="iff-btn secondary" id="mark">Auto-update portfolios now</button>
+    </div>
+    <div class="iff-log" id="log">Ready.</div>
+    <div class="iff-files" id="files"></div>
+  </div>
+
+  <div class="iff-card">
+    <h3>Scoreboard <span class="muted" id="asof"></span></h3>
+    <div class="table-wrap">
+      <table class="iff-table" id="board"><thead><tr>
+        <th>Portfolio</th><th>Value</th><th>Return</th><th>Benchmark</th><th>Pos.</th><th>Income</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <h3 style="margin-top:20px">Holdings</h3>
+    <div class="iff-row"><select id="hpf">{% for k, p in portfolios.items() %}<option value="{{ k }}">{{ p.name }}</option>{% endfor %}</select></div>
+    <div class="table-wrap">
+      <table class="iff-table" id="hold"><thead><tr>
+        <th>Symbol</th><th>Type</th><th>Value</th><th>Weight</th><th>P&amp;L</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const $ = id => document.getElementById(id);
+const money = v => v == null ? '—' : '$' + Number(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const pct = v => v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
+const cls = v => v == null ? '' : (v >= 0 ? 'up' : 'down');
+let DATA = null;
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+
+async function loadBoard() {
+  const r = await fetch('/api/iff/scoreboard'); if (!r.ok) return;
+  DATA = await r.json();
+  const tb = document.querySelector('#board tbody'); tb.innerHTML = '';
+  DATA.scoreboard.forEach(b => {
+    tb.insertAdjacentHTML('beforeend', `<tr>
+      <td><span class="dot" style="background:${esc(b.color)}"></span>${esc(b.name)}</td>
+      <td>${money(b.nav)}</td><td class="${cls(b.return)}">${pct(b.return)}</td>
+      <td class="${cls(b.benchmark_return)}" title="${esc(b.benchmark_label)}">${pct(b.benchmark_return)}</td>
+      <td>${b.positions}/${b.min_positions}–${b.max_positions}</td><td>${money(b.income)}</td></tr>`);
+  });
+  const a = DATA.scoreboard.find(b => b.as_of); $('asof').textContent = a ? '· as of ' + a.as_of : '';
+  loadHold();
+}
+function loadHold() {
+  if (!DATA) return;
+  const tb = document.querySelector('#hold tbody'); tb.innerHTML = '';
+  (DATA.holdings[$('hpf').value] || []).forEach(h => {
+    tb.insertAdjacentHTML('beforeend', `<tr><td>${esc(h.symbol)}</td><td>${esc(h.asset_type)}${h.tag === 'special_situation' ? ' ★' : ''}</td>
+      <td>${money(h.market_value)}</td><td>${(h.weight * 100).toFixed(1)}%</td>
+      <td class="${cls(h.unrealized_pct)}">${pct(h.unrealized_pct)}</td></tr>`);
+  });
+}
+$('hpf').onchange = loadHold;
+
+$('mark').onclick = async () => {
+  $('log').textContent = 'Updating prices, dividends, interest and benchmarks…';
+  const r = await fetch('/api/iff/mark', {method: 'POST'}); const j = await r.json();
+  $('log').textContent = r.ok ? `Updated ${j.date}: priced ${j.priced}, dividends ${j.dividends.length}, expired ${j.expired.length}` : ('Error: ' + j.error);
+  loadBoard();
+};
+
+$('go').onclick = async () => {
+  const body = { query: $('q').value, portfolio: $('pf').value, amount: $('amt').value,
+    special: $('special').checked, short_fx: $('shortfx').checked, no_trade: $('notrade').checked,
+    publish: $('publish').checked, privacy: $('privacy').value, thesis: $('thesis').value };
+  if (body.publish && !confirm('Upload to YouTube when finished?')) return;
+  $('files').innerHTML = ''; $('log').textContent = 'Starting…';
+  const r = await fetch('/api/iff/pick', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) { $('log').textContent = 'Error: ' + j.error; return; }
+  poll(j.job_id);
+};
+
+async function poll(id) {
+  const r = await fetch('/api/iff/jobs/' + id); const j = await r.json();
+  $('log').textContent = j.log.join('\n') || j.status; $('log').scrollTop = 1e9;
+  if (j.status === 'done') {
+    const f = j.manifest.files, links = [];
+    const add = (label, p) => p && links.push(`<a href="/iff/file?path=${encodeURIComponent(p)}" target="_blank">${esc(label)}</a> <a class="muted" href="/iff/file?dl=1&path=${encodeURIComponent(p)}">⬇</a>`);
+    add('▶ Episode', f.video); add('🖼 Thumbnail', f.thumbnail); add('📝 Description', f.description); add('CC captions', f.captions); add('Script', f.script);
+    (j.manifest.shorts || []).forEach((s, i) => add('📱 Short ' + (i + 1), s.video));
+    $('files').innerHTML = `<p><b>${esc(j.manifest.title || '')}</b><br><span class="muted">${esc(j.manifest.compliance)} · ${esc(j.manifest.writer)} · ${j.manifest.words} words</span></p>` + links.join(' ');
+    loadBoard(); return;
+  }
+  if (j.status === 'error') { $('log').textContent += '\n\nERROR: ' + j.error; return; }
+  setTimeout(() => poll(id), 2000);
+}
+loadBoard();
+</script>
+{% endblock %}

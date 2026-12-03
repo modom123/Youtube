@@ -1,0 +1,652 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   File:     templates/iff_hub.html
+   Created:  2026-12-01 07:20 UTC
+   Updated:  2026-12-01 12:20 UTC
+   Project:  Investing For Your Future — daily YouTube channel engine
+   Purpose:  Investment Hub: 4 portfolios & managers, research, trade tickets,
+             decision log, watchlists, decision → episode.
+   ───────────────────────────────────────────────────────────────────────────── #}
+{% extends "base.html" %}
+{% block title %}Investment Hub — {{ channel }}{% endblock %}
+{% block topbar_title %}🏦 Investment Hub{% endblock %}
+{% block topbar_sub %}{{ channel }} · four $100k model portfolios since Dec 1, 2026{% endblock %}
+{% block topbar_actions %}
+  <button class="hb-btn ghost" id="refreshBtn" title="Reprice everything, credit dividends, update benchmarks">⟳ Update prices</button>
+{% endblock %}
+{% block content %}
+<style>
+  .hb { --c-up:#22c55e; --c-down:#ef4444; --c-card:var(--bg-card,#141414); --c-card2:var(--bg-card2,#1c1c1c); --c-border:var(--border,#2a2a2a); --c-gold:var(--red,#d4a017); --c-dim:var(--white-dim,#ccc); }
+  .hb * { box-sizing:border-box; }
+  .hb-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:18px; border-bottom:1px solid var(--c-border); }
+  .hb-tab { background:none; border:0; color:var(--c-dim); padding:10px 14px; cursor:pointer; font-weight:600; border-bottom:2px solid transparent; font-size:.95rem; }
+  .hb-tab.active { color:var(--c-gold); border-bottom-color:var(--c-gold); }
+  .hb-pane { display:none; } .hb-pane.active { display:block; }
+  .hb-grid4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+  .hb-grid2 { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; }
+  @media (max-width: 1000px) { .hb-grid2 { grid-template-columns:1fr; } }
+  .hb-card { background:var(--c-card); border:1px solid var(--c-border); border-radius:14px; padding:18px; min-width:0; }
+  .hb-card h3 { margin:0 0 12px; font-size:1rem; }
+  .hb-pcard { position:relative; overflow:hidden; cursor:pointer; }
+  .hb-pcard .stripe { position:absolute; left:0; top:0; bottom:0; width:5px; }
+  .hb-big { font-size:1.6rem; font-weight:800; margin:4px 0; }
+  .hb-muted { color:var(--c-dim); opacity:.75; font-size:.83rem; }
+  .hb-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .hb-row > * { min-width:0; }
+  .hb input, .hb select, .hb textarea { background:var(--c-card2); border:1px solid var(--c-border); color:inherit; border-radius:10px; padding:9px 11px; font-size:.92rem; font-family:inherit; }
+  .hb textarea { width:100%; min-height:90px; resize:vertical; }
+  .hb label.inline { display:flex; gap:6px; align-items:center; font-size:.85rem; }
+  .hb-btn { background:var(--c-gold); color:#0a0a0a; border:0; border-radius:10px; padding:9px 16px; font-weight:700; cursor:pointer; font-size:.9rem; white-space:nowrap; }
+  .hb-btn.ghost { background:transparent; color:inherit; border:1px solid var(--c-border); }
+  .hb-btn.danger { background:var(--c-down); color:#fff; }
+  .hb-btn.sm { padding:5px 10px; font-size:.8rem; }
+  .hb-btn:disabled { opacity:.45; cursor:not-allowed; }
+  .hb-table-wrap { overflow-x:auto; }
+  .hb-table { width:100%; border-collapse:collapse; font-size:.86rem; }
+  .hb-table th { text-align:left; font-weight:600; color:var(--c-dim); opacity:.8; padding:8px 6px; border-bottom:1px solid var(--c-border); white-space:nowrap; }
+  .hb-table td { padding:8px 6px; border-bottom:1px solid var(--c-border); vertical-align:top; }
+  .hb-table td.num, .hb-table th.num { text-align:right; white-space:nowrap; }
+  .up { color:var(--c-up); } .down { color:var(--c-down); }
+  .hb-pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.75rem; font-weight:700; }
+  .hb-bar { height:6px; background:var(--c-card2); border-radius:6px; overflow:hidden; margin:6px 0 2px; }
+  .hb-bar > span { display:block; height:100%; }
+  .hb-facts { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
+  .hb-fact { background:var(--c-card2); border-radius:10px; padding:8px 10px; }
+  .hb-fact .k { font-size:.72rem; opacity:.7; } .hb-fact .v { font-weight:700; font-size:.92rem; word-break:break-word; }
+  .hb-msg { padding:10px 12px; border-radius:10px; font-size:.88rem; margin-top:10px; white-space:pre-wrap; }
+  .hb-msg.ok { background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.35); }
+  .hb-msg.err { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35); }
+  .hb-chart svg { width:100%; height:auto; display:block; }
+  .hb-sugg { position:absolute; z-index:20; background:var(--c-card2); border:1px solid var(--c-border); border-radius:10px; width:100%; max-height:300px; overflow:auto; top:100%; left:0; margin-top:4px; }
+  .hb-sugg div { padding:8px 12px; cursor:pointer; font-size:.88rem; } .hb-sugg div:hover { background:var(--c-card); }
+  .hb-modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:100; padding:16px; }
+  .hb-modal { background:var(--c-card); border:1px solid var(--c-border); border-radius:14px; padding:20px; width:min(520px,100%); max-height:90vh; overflow:auto; }
+  .hb-thesis { max-width:360px; min-width:200px; font-size:.82rem; opacity:.9; }
+  .hb-why { margin:0; padding-left:16px; font-size:.82rem; min-width:220px; max-width:380px; }
+  .hb-why li { margin:1px 0; }
+  .hb-table a, .hb-card a { color:var(--c-gold); text-decoration:none; } .hb-table a:hover { text-decoration:underline; }
+  .hb-news a { color:inherit; text-decoration:none; } .hb-news a:hover { text-decoration:underline; }
+  .hb-news li { margin-bottom:8px; }
+  .hb-toast { position:fixed; right:16px; bottom:16px; z-index:200; max-width:min(420px,calc(100vw - 32px)); }
+</style>
+
+<div class="hb">
+  <div class="hb-tabs" role="tablist">
+    <button class="hb-tab active" data-tab="overview">Overview</button>
+    <button class="hb-tab" data-tab="portfolio">Portfolio</button>
+    <button class="hb-tab" data-tab="research">Research &amp; Trade</button>
+    <button class="hb-tab" data-tab="decisions">Decision Log</button>
+    <button class="hb-tab" data-tab="publishing">Publishing</button>
+    <button class="hb-tab" data-tab="managers">Managers</button>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section class="hb-pane active" id="pane-overview">
+    <div class="hb-grid4" id="pcards"></div>
+    <div class="hb-card" style="margin-top:16px">
+      <h3>Latest decisions</h3>
+      <div class="hb-table-wrap"><table class="hb-table" id="latestDec"></table></div>
+    </div>
+  </section>
+
+  <!-- PORTFOLIO -->
+  <section class="hb-pane" id="pane-portfolio">
+    <div class="hb-row">
+      <select id="pfSel"></select>
+      <span class="hb-muted" id="pfMgr"></span>
+    </div>
+    <div class="hb-grid2">
+      <div class="hb-card"><h3 id="pfTitle">Performance</h3><div class="hb-chart" id="pfChart"></div><div class="hb-row hb-muted" id="pfStats" style="margin-top:10px"></div></div>
+      <div class="hb-card"><h3>Watchlist</h3><div class="hb-table-wrap"><table class="hb-table" id="watchTbl"></table></div></div>
+    </div>
+    <div class="hb-grid2" style="margin-top:16px">
+      <div class="hb-card"><h3>Returns vs benchmark</h3><div class="hb-table-wrap"><table class="hb-table" id="retTbl"></table></div>
+        <div class="hb-facts" id="pnlFacts" style="margin-top:12px"></div></div>
+      <div class="hb-card"><h3>Monthly income</h3><div class="hb-table-wrap"><table class="hb-table" id="incTbl"></table></div></div>
+    </div>
+    <div class="hb-card" style="margin-top:16px">
+      <h3>Holdings <span class="hb-muted">— click a symbol's P&amp;L for the full breakdown</span></h3>
+      <div class="hb-table-wrap"><table class="hb-table" id="holdTbl"></table></div>
+    </div>
+    <div class="hb-card" style="margin-top:16px">
+      <h3>Decisions for this portfolio</h3>
+      <div class="hb-table-wrap"><table class="hb-table" id="pfDec"></table></div>
+    </div>
+  </section>
+
+  <!-- RESEARCH -->
+  <section class="hb-pane" id="pane-research">
+    <div class="hb-row" style="position:relative; max-width:720px">
+      <input id="rq" type="text" placeholder="Ticker, company/fund name, option (AAPL 2027-06-18 C 250) or pair (EUR/USD)" style="flex:1" autocomplete="off">
+      <button class="hb-btn" id="rgo">Research</button>
+      <div class="hb-sugg" id="rsugg" style="display:none"></div>
+    </div>
+    <details class="hb-card" style="margin-bottom:14px;max-width:720px"><summary style="cursor:pointer;font-weight:600">Manual entry — IPO at offer price, or an individual high-yield bond</summary>
+      <div class="hb-row" style="margin-top:10px"><select id="mKind"><option value="stock">IPO / unlisted stock</option><option value="bond">Bond</option></select>
+        <input id="mSym" placeholder="Symbol / CUSIP"><input id="mName" placeholder="Name"></div>
+      <div class="hb-row"><input id="mPrice" type="number" step="0.0001" placeholder="Offer price, or bond price % of par">
+        <input id="mCoupon" type="number" step="0.001" placeholder="Bond coupon %"><input id="mMat" type="date" title="Bond maturity"></div>
+      <button class="hb-btn ghost" id="mGo">Open trade ticket</button>
+    </details>
+    <div id="rout" class="hb-muted">Look up any stock, ETF, fund, listed option, currency pair (AUD/JPY) or commodity (gold, crude oil, corn…).</div>
+  </section>
+
+  <!-- DECISIONS -->
+  <section class="hb-pane" id="pane-decisions">
+    <div class="hb-row">
+      <select id="decPf"><option value="">All portfolios</option></select>
+      <select id="decAct"><option value="">All actions</option><option>buy</option><option>add</option><option>trim</option><option>sell</option><option>hold</option><option>watch</option><option>avoid</option></select>
+      <a class="hb-btn ghost" href="/api/hub/decisions.csv">⬇ Export CSV</a>
+    </div>
+    <div class="hb-card"><div class="hb-table-wrap"><table class="hb-table" id="decTbl"></table></div></div>
+  </section>
+
+  <!-- PUBLISHING -->
+  <section class="hb-pane" id="pane-publishing">
+    <div class="hb-grid2">
+      <div class="hb-card"><h3>Daily autopilot</h3><div id="apSettings"></div></div>
+      <div class="hb-card"><h3>YouTube channel</h3><div id="apChannel"></div>
+        <h3 style="margin-top:16px">Today's plan</h3><div id="apPlan"></div></div>
+    </div>
+    <div class="hb-grid2" style="margin-top:16px">
+      <div class="hb-card"><h3>Pick queue <span class="hb-muted">— used when no manager decision is waiting</span></h3>
+        <div class="hb-row"><input id="qQuery" placeholder="Ticker, name, AUD/JPY, gold…" style="flex:1"><select id="qPf"></select><button class="hb-btn" id="qAdd">Add</button></div>
+        <div class="hb-table-wrap"><table class="hb-table" id="qTbl"></table></div></div>
+      <div class="hb-card"><h3>Run history</h3><div class="hb-table-wrap"><table class="hb-table" id="runTbl"></table></div></div>
+    </div>
+  </section>
+
+  <!-- MANAGERS -->
+  <section class="hb-pane" id="pane-managers">
+    <div class="hb-grid4" id="mgrCards"></div>
+    <div class="hb-card" style="margin-top:16px"><h3>Interest rates used for FX carry</h3>
+      <p class="hb-muted">Carry for a long BASE/QUOTE position = rate(BASE) − rate(QUOTE), accrued daily on the full notional. Defaults are approximate — verify and update.</p>
+      <div class="hb-table-wrap"><table class="hb-table" id="fxTbl"></table></div></div>
+    <p class="hb-muted" style="margin-top:12px">A manager signs in with the email shown here and can trade only their own portfolio. Every manager can research anything and see every portfolio. Admins can do everything.</p>
+  </section>
+</div>
+
+<div class="hb-modal-bg" id="modalBg"><div class="hb-modal hb" id="modal"></div></div>
+<div class="hb-toast" id="toast"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+const money = (v, d = 2) => v == null ? '—' : (v < 0 ? '-$' : '$') + Math.abs(Number(v)).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = (v, d = 2) => { if (v == null) return '—'; if (Math.abs(v) < 0.5 * Math.pow(10, -(d + 2))) v = 0; return (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%'; };
+const pctPlain = (v, d = 1) => v == null ? '—' : (v * 100).toFixed(d) + '%';
+const cls = v => (v == null || Math.abs(v) < 1e-6) ? '' : (v > 0 ? 'up' : 'down');
+const qty = v => Number(v).toLocaleString(undefined, {maximumFractionDigits: 4});
+let OV = null, CUR = null, RES = null, PREVIEW_OK = false;
+const whyList = (reasons, notes) => (reasons && reasons.length ? '<ol class="hb-why">' + reasons.map(r => `<li>${esc(r)}</li>`).join('') + '</ol>' : '') +
+  (notes ? `<div class="hb-muted" style="font-size:.78rem;margin-top:2px">${esc(notes)}</div>` : '');
+const reasonInputs = (prefix, ex) => [0, 1, 2].map(i => `<input id="${prefix}${i}" maxlength="120" placeholder="Reason ${i + 1} — e.g. ${esc(ex[i])}" style="width:100%;margin-bottom:6px">`).join('');
+const readReasons = prefix => [0, 1, 2].map(i => ($(prefix + i) || {}).value || '').map(x => x.trim()).filter(Boolean);
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, {headers: {'Content-Type': 'application/json'}, ...opts});
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.error || ('Request failed (' + r.status + ')'));
+  return j;
+}
+const post = (url, body, method = 'POST') => api(url, {method, body: JSON.stringify(body)});
+function toast(msg, ok = true) {
+  const el = document.createElement('div'); el.className = 'hb-msg ' + (ok ? 'ok' : 'err');
+  el.style.background = 'var(--bg-card,#141414)'; el.textContent = msg; $('toast').appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// ── tiny SVG line chart ──────────────────────────────────────────────────
+function lineChart(series, {h = 220, money: isMoney = true} = {}) {
+  const W = 800, H = h, pad = {l: 64, r: 14, t: 12, b: 26};
+  const all = series.flatMap(s => s.points.map(p => p.v)).filter(v => v != null);
+  if (!all.length) return '<div class="hb-muted">Not enough history yet — it builds one point per day.</div>';
+  let lo = Math.min(...all), hi = Math.max(...all); if (lo === hi) { lo *= .99; hi *= 1.01; if (lo === hi) { lo -= 1; hi += 1; } }
+  const n = Math.max(...series.map(s => s.points.length));
+  const x = i => pad.l + (n <= 1 ? (W - pad.l - pad.r) / 2 : i * (W - pad.l - pad.r) / (n - 1));
+  const y = v => pad.t + (hi - v) * (H - pad.t - pad.b) / (hi - lo);
+  const fmt = v => isMoney ? (Math.abs(v) >= 1000 ? '$' + (v / 1000).toFixed(1) + 'k' : '$' + v.toFixed(2)) : v.toFixed(2);
+  let g = '';
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, yy = y(v);
+    g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${yy}" y2="${yy}" stroke="currentColor" stroke-opacity=".12"/><text x="${pad.l - 8}" y="${yy + 4}" text-anchor="end" font-size="12" fill="currentColor" fill-opacity=".6">${fmt(v)}</text>`; }
+  const first = series[0].points[0], last = series[0].points[series[0].points.length - 1];
+  if (first) g += `<text x="${pad.l}" y="${H - 6}" font-size="12" fill="currentColor" fill-opacity=".6">${esc(first.d)}</text>`;
+  if (last && n > 1) g += `<text x="${W - pad.r}" y="${H - 6}" text-anchor="end" font-size="12" fill="currentColor" fill-opacity=".6">${esc(last.d)}</text>`;
+  series.forEach(s => {
+    const pts = s.points.map((p, i) => p.v == null ? null : `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).filter(Boolean);
+    if (pts.length === 1) g += `<circle cx="${pts[0].split(',')[0]}" cy="${pts[0].split(',')[1]}" r="4" fill="${s.color}"/>`;
+    else g += `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" ${s.dash ? 'stroke-dasharray="6 5"' : ''} points="${pts.join(' ')}"/>`;
+  });
+  const legend = series.map(s => `<span style="margin-right:14px"><span style="display:inline-block;width:14px;height:3px;background:${s.color};vertical-align:middle;margin-right:5px"></span>${esc(s.label)}</span>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg><div class="hb-muted" style="margin-top:6px">${legend}</div>`;
+}
+
+// ── tabs ─────────────────────────────────────────────────────────────────
+document.querySelectorAll('.hb-tab').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t) {
+  document.querySelectorAll('.hb-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.querySelectorAll('.hb-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + t));
+  try { localStorage.setItem('hubTab', t); } catch (e) {}
+}
+
+// ── overview ─────────────────────────────────────────────────────────────
+async function load() {
+  OV = await api('/api/hub/overview');
+  renderOverview(); renderPfSelect(); renderPortfolio(); renderDecisions(); renderManagers(); loadPublishing();
+}
+function renderOverview() {
+  $('pcards').innerHTML = OV.portfolios.map(p => {
+    const fill = Math.min(100, p.positions / p.min_positions * 100);
+    const spark = lineChart([{points: p.history.map(r => ({d: r.d, v: r.nav})), color: p.color, label: 'Portfolio'},
+                             {points: p.history.map(r => ({d: r.d, v: r.bench})), color: '#888', label: 'Benchmark', dash: true}], {h: 130});
+    return `<div class="hb-card hb-pcard" data-k="${esc(p.key)}"><span class="stripe" style="background:${esc(p.color)}"></span>
+      <div class="hb-row" style="justify-content:space-between;margin:0"><b>${esc(p.name)}</b>${p.can_trade ? '<span class="hb-pill" style="background:rgba(212,160,23,.18)">You manage</span>' : ''}</div>
+      <div class="hb-muted">${esc(p.manager.name)} · ${esc(p.target)}</div>
+      <div class="hb-big">${money(p.nav)}</div>
+      <div><span class="${cls(p.return)}">${pct(p.return)}</span> <span class="hb-muted">vs ${pct(p.benchmark_return)} (${esc(p.benchmark_label)})</span></div>
+      <div class="hb-bar"><span style="width:${fill}%;background:${esc(p.color)}"></span></div>
+      <div class="hb-muted">${p.positions} of ${p.min_positions}–${p.max_positions} positions · ${pctPlain(p.cash_pct)} cash · ${money(p.income)} income</div>
+      <div class="hb-chart" style="margin-top:8px">${spark}</div></div>`;
+  }).join('');
+  document.querySelectorAll('.hb-pcard').forEach(c => c.onclick = () => { $('pfSel').value = c.dataset.k; renderPortfolio(); showTab('portfolio'); });
+  $('latestDec').innerHTML = decTable(OV.decisions.slice(0, 12), false);
+  bindDecButtons($('latestDec'));
+}
+
+// ── portfolio ────────────────────────────────────────────────────────────
+function renderPfSelect() {
+  const opts = OV.portfolios.map(p => `<option value="${esc(p.key)}">${esc(p.name)}</option>`).join('');
+  const cur = $('pfSel').value; $('pfSel').innerHTML = opts; if (cur) $('pfSel').value = cur;
+  $('decPf').innerHTML = '<option value="">All portfolios</option>' + opts;
+}
+$('pfSel').onchange = () => renderPortfolio();
+function pf(k) { return OV.portfolios.find(p => p.key === k); }
+function renderPortfolio() {
+  const p = pf($('pfSel').value) || OV.portfolios[0]; CUR = p;
+  $('pfMgr').textContent = `Manager: ${p.manager.name}${p.manager.title ? ' — ' + p.manager.title : ''}`;
+  $('pfTitle').textContent = p.name + ' vs ' + p.benchmark_label;
+  $('pfChart').innerHTML = lineChart([{points: p.history.map(r => ({d: r.d, v: r.nav})), color: p.color, label: p.short},
+                                      {points: p.history.map(r => ({d: r.d, v: r.bench})), color: '#9AA5B1', label: 'Benchmark', dash: true}]);
+  $('pfStats').innerHTML = `<span>Value <b>${money(p.nav)}</b></span><span>Return <b class="${cls(p.return)}">${pct(p.return)}</b></span>
+    <span>Benchmark <b>${pct(p.benchmark_return)}</b></span><span>Cash <b>${money(p.cash)}</b></span><span>Income <b>${money(p.income)}</b></span><span>Objective: ${esc(p.objective)}</span>`;
+  const rows = p.holdings.map(h => `<tr>
+      <td><a href="#" data-research="${esc(h.symbol)}"><b>${esc(h.symbol)}</b></a><div class="hb-muted">${esc(h.name || '')}</div></td>
+      <td>${esc(h.asset_type)}${h.side === 'short' ? ' <span class="hb-pill" style="background:rgba(239,68,68,.18);color:#ef4444">SHORT</span>' : ''}${(h.leverage || 1) > 1 ? ` <span class="hb-pill" style="background:rgba(59,130,246,.18)">${h.leverage}x</span>` : ''}${h.tag === 'special_situation' ? ' ★' : h.tag === 'ipo' ? ' IPO' : ''}</td>
+      <td class="num">${qty(h.quantity)}</td><td class="num">${h.asset_type === 'forex' ? Number(h.entry_price).toFixed(4) : money(h.entry_price, h.entry_price < 5 ? 4 : 2)}</td><td class="num">${h.asset_type === 'forex' ? Number(h.last_price || 0).toFixed(4) : money(h.last_price, (h.last_price || 0) < 5 ? 4 : 2)}</td>
+      <td class="num">${money(h.market_value)}<div class="hb-muted">exp. ${money(h.exposure, 0)}</div></td><td class="num">${pctPlain(h.weight)}</td>
+      <td class="num ${cls(h.unrealized)}"><a href="#" data-pos="${esc(h.symbol)}" style="color:inherit">${money(h.unrealized)}<div>${pct(h.unrealized_pct, 1)}</div></a></td>
+      <td class="num ${cls(h.income)}">${h.income ? money(h.income) : ''}</td>
+      <td>${whyList(h.reasons, h.thesis)}</td>
+      <td style="white-space:nowrap">${p.can_trade ? `<button class="hb-btn sm ghost" data-add="${esc(h.symbol)}">Add</button>
+        <button class="hb-btn sm ghost" data-sell="${esc(h.symbol)}" data-frac="0.5">Trim</button>
+        <button class="hb-btn sm danger" data-sell="${esc(h.symbol)}" data-frac="1">${h.side === 'short' ? 'Cover' : 'Sell'}</button>
+        ${h.price_source === 'manual' ? `<button class="hb-btn sm ghost" data-mprice="${esc(h.symbol)}">Price</button>` : ''}` : ''}</td></tr>`).join('');
+  $('holdTbl').innerHTML = `<thead><tr><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Last</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Capital P&amp;L</th><th class="num">Income</th><th>Why we own it</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="hb-muted">No positions yet — find one in Research &amp; Trade.</td></tr>'}</tbody>`;
+  const A = p.analytics;
+  $('retTbl').innerHTML = '<thead><tr><th>Period</th><th class="num">Portfolio</th><th class="num">Benchmark</th><th class="num">Difference</th></tr></thead><tbody>' +
+    ['1M', '3M', '6M', '1Y', 'YTD', 'Since inception', 'Annualized'].filter(k => A.returns[k]).map(k => [k, A.returns[k]]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num ${cls(v.portfolio)}">${v.portfolio == null ? '<span class="hb-muted">' + esc(v.note || '—') + '</span>' : pct(v.portfolio)}</td>
+      <td class="num">${pct(v.benchmark)}</td><td class="num ${cls(v.portfolio != null && v.benchmark != null ? v.portfolio - v.benchmark : null)}">${v.portfolio != null && v.benchmark != null ? pct(v.portfolio - v.benchmark) : '—'}</td></tr>`).join('') + '</tbody>';
+  const fact = (k, v, c = '') => `<div class="hb-fact"><div class="k">${esc(k)}</div><div class="v ${c}">${v}</div></div>`;
+  $('pnlFacts').innerHTML = fact('Cost basis (open longs)', money(A.cost_basis)) + (A.short_proceeds ? fact('Short proceeds (open)', money(A.short_proceeds)) : '') +
+    fact('Unrealized gains', money(A.unrealized_gains), 'up') + fact('Unrealized losses', money(A.unrealized_losses), 'down') +
+    fact('Realized gains', money(A.realized_gains), 'up') + fact('Realized losses', money(A.realized_losses), 'down') +
+    fact('Income received', money(A.income_total), cls(A.income_total)) + fact('Avg income / month', money(A.income_avg_month)) +
+    fact('Total gain since launch', money(A.total_gain), cls(A.total_gain));
+  const kinds = [...new Set(A.monthly_income.flatMap(m => Object.keys(m)).filter(k => k !== 'month' && k !== 'total'))];
+  $('incTbl').innerHTML = A.monthly_income.length ? `<thead><tr><th>Month</th>${kinds.map(k => `<th class="num">${esc(k.replace('_', ' '))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>` +
+    A.monthly_income.slice().reverse().map(m => `<tr><td>${esc(m.month)}</td>${kinds.map(k => `<td class="num ${cls(m[k])}">${m[k] ? money(m[k]) : ''}</td>`).join('')}<td class="num"><b>${money(m.total)}</b></td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">No income yet — dividends, coupons, carry and cash interest appear here monthly.</td></tr></tbody>';
+  $('watchTbl').innerHTML = (p.watchlist.length ? p.watchlist.map(w => `<tr><td><a href="#" data-research="${esc(w.symbol)}"><b>${esc(w.symbol)}</b></a><div class="hb-muted">${esc(w.note || '')}</div></td>
+      <td class="num">${w.target_entry ? 'entry ' + money(w.target_entry) : ''}</td><td class="hb-muted">${esc(w.added_by || '')}</td>
+      <td>${p.can_trade ? `<button class="hb-btn sm ghost" data-unwatch="${esc(w.symbol)}">✕</button>` : ''}</td></tr>`).join('')
+      : '<tr><td class="hb-muted">Empty. Add ideas from Research.</td></tr>');
+  $('pfDec').innerHTML = decTable(OV.decisions.filter(d => d.portfolio === p.key), false);
+  bindDecButtons($('pfDec'));
+  bindCommon($('pane-portfolio'));
+}
+function bindCommon(root) {
+  root.querySelectorAll('[data-research]').forEach(a => a.onclick = e => { e.preventDefault(); $('rq').value = a.dataset.research; showTab('research'); doResearch(); });
+  root.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { $('rq').value = b.dataset.add; showTab('research'); doResearch(CUR.key); });
+  root.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => sellModal(CUR.key, b.dataset.sell, Number(b.dataset.frac)));
+  root.querySelectorAll('[data-pos]').forEach(a => a.onclick = e => { e.preventDefault(); positionModal(CUR.key, a.dataset.pos); });
+  root.querySelectorAll('[data-mprice]').forEach(b => b.onclick = async () => {
+    const v = prompt('New price for ' + b.dataset.mprice + ' (bonds: % of par)'); if (!v) return;
+    try { await post('/api/hub/price', {portfolio: CUR.key, symbol: b.dataset.mprice, price: Number(v)}); toast('Price updated'); load(); } catch (e) { toast(e.message, false); } });
+  root.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = async () => {
+    try { await post('/api/hub/watchlist', {portfolio: CUR.key, symbol: b.dataset.unwatch}, 'DELETE'); await load(); } catch (e) { toast(e.message, false); } });
+}
+
+// ── position P&L breakdown ───────────────────────────────────────────────
+async function positionModal(key, sym) {
+  let r; try { r = await api(`/api/hub/position?portfolio=${encodeURIComponent(key)}&symbol=${encodeURIComponent(sym)}`); } catch (e) { toast(e.message, false); return; }
+  const p = r.position, row = (k, v, c = '') => `<tr><td>${esc(k)}</td><td class="num ${c}">${v}</td></tr>`;
+  let extra = '';
+  if (r.fx) extra = row('Units', qty(r.fx.units) + ' ' + esc(r.fx.base)) + row('Leverage / margin', r.fx.leverage + 'x / ' + money(r.fx.margin)) + row('Notional', money(r.fx.notional_usd)) +
+      row('P&L in ' + r.fx.quote, qty(r.fx.pnl_in_quote) + ' ' + esc(r.fx.quote), cls(r.fx.pnl_in_quote)) + (r.fx.carry_rate_long != null ? row('Carry rate (yr)', pct(r.fx.carry_rate_long * (p.direction || 1))) : '');
+  if (r.margin) extra = row('Leverage / margin', r.margin.leverage + 'x / ' + money(r.margin.margin)) + row('Notional', money(r.margin.notional_usd));
+  const inc = Object.entries(r.income_detail).map(([k, v]) => row('Income — ' + k.replace('_', ' '), money(v), cls(v))).join('');
+  const ev = r.cash_events.slice(-12).reverse().map(e => `<tr><td class="hb-muted">${esc(e.event_date)}</td><td>${esc(e.kind)}</td><td class="num ${cls(e.amount)}">${money(e.amount)}</td><td class="hb-muted">${esc(e.note || '')}</td></tr>`).join('');
+  const tr = r.trades.map(t => `<tr><td class="hb-muted">${esc(t.trade_date)}</td><td>${esc(t.side)}</td><td class="num">${qty(t.quantity)} @ ${money(t.price, t.price < 5 ? 4 : 2)}</td><td class="num ${cls(t.amount)}">${money(t.amount)}</td></tr>`).join('');
+  openModal(`<h3>${esc(p.symbol)} — ${esc(p.name || '')} ${r.open ? '' : '(closed)'}</h3>
+    <table class="hb-table">${extra}${row('Entry / last', money(p.entry_price, 4) + ' / ' + money(p.last_price, 4))}${row('Cost basis', money(p.cost_basis))}${row('Market value', money(r.market_value))}
+    ${row('Unrealized capital P&L', money(r.unrealized), cls(r.unrealized))}${row('Realized capital P&L', money(r.realized), cls(r.realized))}${inc}
+    ${row('TOTAL P&L', '<b>' + money(r.total_pl) + '</b>', cls(r.total_pl))}</table>
+    <h3 style="margin-top:14px">Trades</h3><table class="hb-table">${tr}</table>
+    ${ev ? `<h3 style="margin-top:14px">Income &amp; charges</h3><table class="hb-table">${ev}</table>` : ''}
+    ${(p.reasons && p.reasons.length) || p.thesis ? `<h3 style="margin-top:14px">Why we own it</h3>${whyList(p.reasons, p.thesis)}` : ''}
+    <div class="hb-row" style="margin-top:12px"><button class="hb-btn ghost" onclick="document.getElementById('modalBg').style.display='none'">Close</button></div>`);
+}
+
+// ── sell modal ───────────────────────────────────────────────────────────
+function openModal(html) { $('modal').innerHTML = html; $('modalBg').style.display = 'flex'; }
+function closeModal() { $('modalBg').style.display = 'none'; }
+$('modalBg').onclick = e => { if (e.target === $('modalBg')) closeModal(); };
+async function sellModal(key, sym, frac) {
+  openModal(`<h3>${frac >= 1 ? 'Sell' : 'Trim'} ${esc(sym)} — ${esc(pf(key).name)}</h3>
+    <div class="hb-row"><select id="sFrac"><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100% (close)</option></select>
+    <input id="sPrice" type="number" step="0.0001" placeholder="Price (blank = market)"></div>
+    <div class="hb-muted" style="margin-bottom:6px">Three reasons for selling (required — they go in the decision log):</div>
+    ${reasonInputs('sR', ['Target price reached', 'Thesis broken — growth slowing', 'Better opportunity elsewhere'])}
+    <textarea id="sThesis" placeholder="Notes (optional)" style="min-height:60px"></textarea>
+    <div class="hb-row" style="margin-top:10px"><select id="sConv"><option value="">Conviction</option>${[1,2,3,4,5].map(i => `<option>${i}</option>`).join('')}</select>
+    <button class="hb-btn ghost" id="sPrev">Preview</button><button class="hb-btn danger" id="sGo" disabled>Confirm</button><button class="hb-btn ghost" id="sCancel">Cancel</button></div>
+    <div id="sMsg"></div>`);
+  $('sFrac').value = String(frac); $('sCancel').onclick = closeModal;
+  const body = () => ({portfolio: key, symbol: sym, fraction: Number($('sFrac').value), price: $('sPrice').value || null, thesis: $('sThesis').value, reasons: readReasons('sR'), conviction: $('sConv').value || null, side: 'sell'});
+  $('sFrac').onchange = $('sPrice').oninput = () => { $('sGo').disabled = true; };
+  $('sPrev').onclick = async () => {
+    try { const r = await post('/api/hub/preview', body());
+      $('sMsg').innerHTML = `<div class="hb-msg ok">${esc(r.action.toUpperCase())} ${qty(r.quantity)} @ ${money(r.price, 4)} → proceeds ${money(r.proceeds)} · realized <span class="${cls(r.realized)}">${money(r.realized)}</span></div>`;
+      $('sGo').disabled = false; } catch (e) { $('sMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
+  $('sGo').onclick = async () => {
+    try { const r = await post('/api/hub/sell', body()); closeModal(); toast(`${r.action.toUpperCase()} ${r.symbol}: ${money(r.proceeds)} (decision #${r.decision_id})`); await load(); }
+    catch (e) { $('sMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
+}
+
+// ── research ─────────────────────────────────────────────────────────────
+let sTimer = null;
+$('rq').oninput = () => { clearTimeout(sTimer); const q = $('rq').value.trim(); if (q.length < 2) { $('rsugg').style.display = 'none'; return; }
+  sTimer = setTimeout(async () => { try { const s = await api('/api/hub/search?q=' + encodeURIComponent(q));
+    $('rsugg').innerHTML = s.map(x => `<div data-sym="${esc(x.symbol)}"><b>${esc(x.symbol)}</b> ${esc(x.name)} <span class="hb-muted">${esc(x.type)} ${esc(x.exchange)}</span></div>`).join('');
+    $('rsugg').style.display = s.length ? 'block' : 'none';
+    $('rsugg').querySelectorAll('[data-sym]').forEach(d => d.onclick = () => { $('rq').value = d.dataset.sym; $('rsugg').style.display = 'none'; doResearch(); });
+  } catch (e) {} }, 300); };
+$('rq').onkeydown = e => { if (e.key === 'Enter') { $('rsugg').style.display = 'none'; doResearch(); } };
+$('rgo').onclick = () => doResearch();
+document.addEventListener('click', e => { if (!e.target.closest('#rsugg') && e.target !== $('rq')) $('rsugg').style.display = 'none'; });
+
+async function doResearch(prefPortfolio) {
+  const q = $('rq').value.trim(); if (!q) return;
+  $('rout').innerHTML = '<div class="hb-muted">Researching ' + esc(q) + '…</div>';
+  try { RES = await api('/api/hub/research?q=' + encodeURIComponent(q)); }
+  catch (e) { $('rout').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; return; }
+  renderResearch(prefPortfolio);
+}
+$('mGo').onclick = () => {
+  const kind = $('mKind').value, sym = $('mSym').value.trim().toUpperCase(), price = Number($('mPrice').value);
+  if (!sym || !price) { toast('Enter a symbol and a price', false); return; }
+  const manual = {symbol: sym, name: $('mName').value || sym, price, kind, coupon: $('mCoupon').value || null, maturity: $('mMat').value || null};
+  if (kind === 'bond' && (!manual.coupon || !manual.maturity)) { toast('Bonds need a coupon and a maturity', false); return; }
+  RES = {manual, asset_type: kind, snapshot: {ticker: sym, name: manual.name, price, quote_type: kind === 'bond' ? 'BOND' : 'EQUITY', sector: kind === 'bond' ? 'High-yield credit' : '', industry: '',
+      as_of: new Date().toISOString(), summary: '', extra: {}},
+    history_1y: [], history_5y: [], dividends_by_year: {}, news: [], decisions: [], best_fit: kind === 'bond' ? 'aggressive' : null,
+    facts: [{label: 'Entry', value: 'Manual — ' + (kind === 'bond' ? `${price} % of par, ${manual.coupon}% coupon, matures ${manual.maturity}` : `offer price ${money(price)}`)}],
+    fits: OV.portfolios.map(p => ({key: p.key, name: p.name, color: p.color, score: 0, reasons: [], suggested_amount: 0, held: false,
+      eligible: kind === 'bond' ? p.allowed_assets.includes('bond') : true, blockers: kind === 'bond' && !p.allowed_assets.includes('bond') ? ['bonds are allowed only in ' + (OV.portfolios.find(x => x.allowed_assets.includes('bond')) || {}).name] : []}))};
+  renderResearch(kind === 'bond' ? 'aggressive' : undefined);
+  if (kind === 'stock' && $('tIpo')) $('tIpo').checked = true;
+};
+function renderResearch(prefPortfolio) {
+  const s = RES.snapshot, mine = OV.me.portfolios;
+  const tradable = RES.fits.filter(f => mine.includes(f.key));
+  const defaultPf = prefPortfolio && mine.includes(prefPortfolio) ? prefPortfolio
+                  : (tradable.find(f => f.eligible) || tradable[0] || {}).key;
+  const facts = RES.facts.map(f => `<div class="hb-fact"><div class="k">${esc(f.label)}</div><div class="v">${esc(f.value)}</div></div>`).join('');
+  const fits = RES.fits.map(f => `<tr><td><span class="hb-pill" style="background:${esc(f.color)}33;color:${esc(f.color)}">${esc(f.name)}</span>${f.key === RES.best_fit ? ' ⭐' : ''}</td>
+      <td class="num">${f.score}</td><td>${f.eligible ? esc(f.reasons.join(' · ') || '—') : '<span class="down">' + esc(f.blockers.join(' · ')) + '</span>'}</td>
+      <td class="num">${f.eligible ? money(f.suggested_amount, 0) : '—'}</td><td>${f.held ? 'Held ' + money(f.held_value, 0) : ''}</td></tr>`).join('');
+  const news = RES.news.length ? '<ul class="hb-news" style="padding-left:18px;margin:0">' + RES.news.map(n => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="hb-muted">${esc(n.publisher)} ${esc(String(n.date).slice(0, 10))}</div></li>`).join('') + '</ul>' : '<div class="hb-muted">No news available.</div>';
+  const divYears = Object.entries(RES.dividends_by_year).slice(-10);
+  const divs = divYears.length ? lineChart([{points: divYears.map(([y, v]) => ({d: y, v})), color: '#d4a017', label: 'Dividends / share by year'}], {h: 140}) : '';
+  const past = (RES.decisions || []).length ? decTable(RES.decisions, false) : '';
+  const isOpt = RES.asset_type === 'option', isFx = RES.asset_type === 'forex', isCmd = RES.asset_type === 'commodity';
+  const isEq = ['stock', 'etf'].includes(RES.asset_type), levered = isFx || isCmd;
+  const maxLev = Math.max(...OV.portfolios.filter(x => mine.includes(x.key)).map(x => x.max_leverage || 1), 1);
+  const cmdMax = 5;
+  $('rout').innerHTML = `
+  <div class="hb-grid2">
+    <div class="hb-card">
+      <div class="hb-row" style="justify-content:space-between"><div><div class="hb-big">${esc(s.ticker.replace('=X', ''))} <span style="font-size:1rem;font-weight:600">${esc(s.name)}</span></div>
+        <div class="hb-muted">${esc(s.quote_type)} · ${esc(s.sector || '')} ${s.industry ? '· ' + esc(s.industry) : ''} · as of ${esc(s.as_of.slice(0, 10))}</div></div>
+        <div class="hb-big">${isFx ? Number(s.price).toFixed(4) : money(s.price, s.price < 1 ? 4 : 2)}</div></div>
+      <div class="hb-row"><button class="hb-btn sm ghost" id="h1">1Y</button><button class="hb-btn sm ghost" id="h5">5Y</button></div>
+      <div class="hb-chart" id="rchart"></div>
+      ${s.summary ? `<p style="font-size:.9rem;line-height:1.5">${esc(s.summary.slice(0, 900))}${s.summary.length > 900 ? '…' : ''}</p>` : ''}
+      <h3 style="margin-top:14px">Key facts</h3><div class="hb-facts">${facts}</div>
+      ${divs ? `<h3 style="margin-top:14px">Dividend history</h3><div class="hb-chart">${divs}</div>` : ''}
+      <h3 style="margin-top:14px">Portfolio fit</h3><div class="hb-table-wrap"><table class="hb-table"><thead><tr><th>Portfolio</th><th class="num">Score</th><th>Why</th><th class="num">Suggested</th><th></th></tr></thead><tbody>${fits}</tbody></table></div>
+      <h3 style="margin-top:14px">AI analyst brief</h3><div id="briefOut"><button class="hb-btn ghost sm" id="briefBtn">Generate brief</button> <span class="hb-muted">Bull/bear case and key questions, using only the facts above.</span></div>
+      <h3 style="margin-top:14px">News</h3>${news}
+      ${past ? `<h3 style="margin-top:14px">Past decisions on ${esc(s.ticker)}</h3><div class="hb-table-wrap"><table class="hb-table">${past}</table></div>` : ''}
+    </div>
+    <div class="hb-card" id="ticket">
+      <h3>Trade ticket</h3>
+      ${tradable.length ? `
+      <div class="hb-row"><select id="tPf" style="flex:1">${tradable.map(f => `<option value="${esc(f.key)}" ${f.key === defaultPf ? 'selected' : ''} ${f.eligible ? '' : 'disabled'}>${esc(f.name)}${f.eligible ? '' : ' (not allowed)'}</option>`).join('')}</select></div>
+      <div class="hb-row"><input id="tAmt" type="number" min="0" step="100" placeholder="${levered ? 'Margin $' : 'Amount $'}" style="flex:1"><span class="hb-muted" id="tSugg"></span></div>
+      ${isFx ? `<div class="hb-row"><input id="tUnits" type="number" min="0" step="1000" placeholder="…or units of ${esc((s.extra || {}).base || 'base')} (e.g. 3000)" style="flex:1"></div>` : ''}
+      ${levered ? `<div class="hb-row"><label class="inline">Leverage <select id="tLev">${[1, 2, 3, 5, 10].filter(x => x <= (isCmd ? cmdMax : maxLev)).map(x => `<option value="${x}">${x}:1</option>`).join('')}</select></label>
+        <span class="hb-muted">P&amp;L and carry apply to the full notional</span></div>` : ''}
+      <div class="hb-row">${isFx ? '<label class="inline"><input type="checkbox" id="tShort"> Short base currency</label>'
+        : isCmd ? '<label class="inline"><input type="checkbox" id="tShort"> Short (profit if price falls)</label>'
+        : isEq ? '<label class="inline"><input type="checkbox" id="tShort"> Sell short</label>' : ''}
+        ${RES.asset_type === 'stock' ? '<label class="inline"><input type="checkbox" id="tIpo"> IPO</label>' : ''}
+        <label class="inline"><input type="checkbox" id="tSpecial"> Special situation</label></div>
+      <div class="hb-muted" style="margin-bottom:6px"><b>Three reasons</b> (required for every trade — shown in the portfolio and the episode):</div>
+      ${reasonInputs('tR', isFx ? ['Positive interest carry', 'Central bank divergence', 'Technical support level'] : isCmd ? ['Supply deficit', 'Seasonal demand', 'Weak dollar tailwind'] : ['Market leader', 'Revenue growth', 'Buying opportunity after a selloff'])}
+      <textarea id="tThesis" placeholder="Notes (optional): what would make you wrong?" style="min-height:60px"></textarea>
+      <div class="hb-row" style="margin-top:10px">
+        <select id="tConv"><option value="">Conviction 1–5</option>${[1,2,3,4,5].map(i => `<option>${i}</option>`).join('')}</select>
+        <select id="tHor"><option value="">Horizon</option><option>3 months</option><option>6–12 months</option><option>1–3 years</option><option>3–5 years</option><option>5+ years</option>${isOpt ? '<option>to expiration</option>' : ''}</select></div>
+      <div class="hb-row"><input id="tTgt" type="number" step="0.01" placeholder="Price target" style="flex:1"><input id="tStop" type="number" step="0.01" placeholder="Stop / exit level" style="flex:1"></div>
+      <div class="hb-row"><button class="hb-btn ghost" id="tPrev">Preview</button><button class="hb-btn" id="tBuy" disabled>Buy</button></div>
+      <div id="tMsg"></div>
+      <hr style="border:0;border-top:1px solid var(--border,#2a2a2a);margin:16px 0">
+      <h3>Log without trading</h3>
+      <div class="hb-row"><select id="nAct"><option value="watch">Watch</option><option value="hold">Hold</option><option value="avoid">Avoid</option></select>
+        <button class="hb-btn ghost" id="nGo">Log decision</button><button class="hb-btn ghost" id="wGo">+ Watchlist</button></div>
+      <div class="hb-muted">Uses the reasons and notes above (at least one reason for a logged decision).</div>
+      ` : '<div class="hb-muted">You can research everything, but you are not assigned to a portfolio. Ask an admin to add you in Managers.</div>'}
+    </div>
+  </div>`;
+  const drawHist = which => { const pts = RES[which] || []; if (!pts.length) { $('rchart').innerHTML = '<div class="hb-muted">No price history (manual entry).</div>'; return; } $('rchart').innerHTML = lineChart([{points: pts.map(p => ({d: p.d, v: p.v})), color: (pts.length && pts[pts.length - 1].v >= pts[0].v) ? '#22c55e' : '#ef4444', label: (isOpt ? (s.extra || {}).underlying + ' ' : '') + (which === 'history_1y' ? '1-year' : '5-year') + (isFx ? ' exchange rate' : ' price')}], {money: !isFx}); };
+  drawHist('history_1y'); $('h1').onclick = () => drawHist('history_1y'); $('h5').onclick = () => drawHist('history_5y');
+  $('briefBtn').onclick = RES.manual ? () => toast('AI brief needs a listed security', false) : runBrief;
+  if (!tradable.length) return;
+  const sugg = () => { const f = RES.fits.find(x => x.key === $('tPf').value); $('tSugg').textContent = f && f.eligible ? 'Suggested ' + money(f.suggested_amount, 0) : ''; if (f && !$('tAmt').dataset.touched) $('tAmt').value = f.suggested_amount ? Math.round(f.suggested_amount) : ''; };
+  sugg();
+  $('tAmt').oninput = () => { $('tAmt').dataset.touched = '1'; PREVIEW_OK = false; $('tBuy').disabled = true; };
+  ['tPf', 'tSpecial', 'tShort', 'tLev', 'tIpo', 'tUnits'].forEach(id => { const el = $(id); if (el) el.onchange = () => { PREVIEW_OK = false; $('tBuy').disabled = true; if (id === 'tPf') sugg(); }; });
+  if ($('tUnits')) $('tUnits').oninput = () => { PREVIEW_OK = false; $('tBuy').disabled = true; };
+  const body = () => ({portfolio: $('tPf').value, query: s.ticker, amount: $('tAmt').value || null, special: $('tSpecial').checked,
+    short: $('tShort') ? $('tShort').checked : false, leverage: $('tLev') ? Number($('tLev').value) : 1,
+    units: $('tUnits') && $('tUnits').value ? Number($('tUnits').value) : null, ipo: $('tIpo') ? $('tIpo').checked : false,
+    manual: RES.manual || null,
+    thesis: $('tThesis').value, reasons: readReasons('tR'), conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
+  $('tPrev').onclick = async () => {
+    try { const r = await post('/api/hub/preview', body());
+      if (!r.ok) { $('tMsg').innerHTML = `<div class="hb-msg err">Blocked by rules: ${esc(r.error)}</div>`; return; }
+      const unit = isOpt ? 'contracts' : isFx ? ((s.extra || {}).base || '') + ' units' : isCmd ? ((s.extra || {}).unit || 'units') : RES.asset_type === 'bond' ? 'face $' : 'shares';
+      let lines = `${r.add_on ? 'ADD-ON' : r.side === 'short' ? 'SHORT' : 'BUY'} ${qty(r.quantity)} ${esc(unit)} @ ${money(r.price, r.price < 5 ? 4 : 2)}`;
+      lines += levered ? `\nMargin ${money(r.amount)} × ${r.leverage}:1 = notional ${money(r.notional)}\n1% move = ${money(r.pnl_per_1pct)} · auto close-out after a ${(Math.abs(r.stop_out_move) * 100).toFixed(1)}% adverse move`
+                       : ` = ${money(r.amount)}${r.side === 'short' ? ' (proceeds received)' : ''}`;
+      if (r.carry_per_year != null) lines += `\nInterest carry: ${pct(r.carry_rate)} / yr ≈ ${money(r.carry_per_year)} per year (${r.carry_per_year >= 0 ? 'earned' : 'paid'})`;
+      if (r.borrow_cost_per_year) lines += `\nBorrow fee ≈ ${money(r.borrow_cost_per_year)} / yr, plus any dividends owed`;
+      if (r.annual_coupon) lines += `\nCoupon income ≈ ${money(r.annual_coupon)} / yr`;
+      lines += `\nPosition after: ${pctPlain(r.weight_after)} of portfolio (exposure) · cash after ${money(r.cash_after)}`;
+      $('tMsg').innerHTML = `<div class="hb-msg ok">${lines}</div>`;
+      PREVIEW_OK = true; $('tBuy').disabled = false; } catch (e) { $('tMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
+  $('tBuy').onclick = async () => {
+    if (!PREVIEW_OK) return;
+    if (readReasons('tR').length !== 3) { $('tMsg').innerHTML = '<div class="hb-msg err">Fill in all three reasons before buying.</div>'; return; }
+    if (!confirm(`Buy ${s.ticker} in ${pf($('tPf').value).name}?`)) return;
+    try { const r = await post('/api/hub/buy', body());
+      $('tMsg').innerHTML = `<div class="hb-msg ok">✔ ${esc(r.action.toUpperCase())} ${esc(r.symbol)}: ${qty(r.quantity)} @ ${money(r.price, 2)} = ${money(r.amount)} · decision #${r.decision_id}
+<button class="hb-btn sm" id="tEp">🎬 Make today's episode</button></div>`;
+      $('tBuy').disabled = true; PREVIEW_OK = false;
+      $('tEp').onclick = () => makeEpisode(r.decision_id);
+      await load(); } catch (e) { $('tMsg').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; } };
+  $('nGo').onclick = async () => { try { const r = await post('/api/hub/note', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, action: $('nAct').value, thesis: $('tThesis').value, reasons: readReasons('tR'), conviction: $('tConv').value || null, horizon: $('tHor').value, target_price: $('tTgt').value || null, stop_price: $('tStop').value || null});
+      toast(`Logged ${$('nAct').value.toUpperCase()} on ${s.ticker} (decision #${r.decision_id})`); await load(); } catch (e) { toast(e.message, false); } };
+  $('wGo').onclick = async () => { try { await post('/api/hub/watchlist', {portfolio: $('tPf').value, symbol: s.ticker, name: s.name, note: (readReasons('tR').join(' · ') || $('tThesis').value).slice(0, 200), target_entry: $('tTgt').value || null});
+      toast(`${s.ticker} added to the ${pf($('tPf').value).name} watchlist`); await load(); } catch (e) { toast(e.message, false); } };
+}
+async function runBrief() {
+  $('briefOut').innerHTML = '<span class="hb-muted">Writing brief…</span>';
+  try { const b = await post('/api/hub/brief', {query: RES.snapshot.ticker});
+    const li = a => '<ul style="margin:4px 0 10px;padding-left:18px">' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
+    $('briefOut').innerHTML = `<p><b>${esc(b.one_liner)}</b></p><div class="up">Bull case</div>${li(b.bull_case)}<div class="down">Bear case</div>${li(b.bear_case)}<div>Questions to answer</div>${li(b.key_questions)}<p class="hb-muted">${esc(b.portfolio_fit)}</p>`;
+  } catch (e) { $('briefOut').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; }
+}
+
+// ── decisions ────────────────────────────────────────────────────────────
+function decTable(rows, full = true) {
+  if (!rows.length) return '<tbody><tr><td class="hb-muted">No decisions yet.</td></tr></tbody>';
+  const color = a => ({buy: '#22c55e', add: '#22c55e', short: '#ef4444', trim: '#f59e0b', sell: '#f97316', hold: '#3b82f6', watch: '#a78bfa', avoid: '#9ca3af'})[a] || '#888';
+  return `<thead><tr><th>#</th><th>When</th><th>Portfolio</th><th>Action</th><th>Symbol</th><th class="num">Amount</th><th>Conv.</th><th>Target / Stop</th><th>By</th><th>Reasons &amp; notes</th><th></th></tr></thead><tbody>` + rows.map(d => {
+    const p = pf(d.portfolio) || {short: d.portfolio, color: '#888', can_trade: false};
+    const ep = d.episode_dir ? '<span class="hb-muted">🎬 made</span>' : ((d.action === 'buy' || d.action === 'add') && p.can_trade ? `<button class="hb-btn sm ghost" data-ep="${d.id}">🎬 Episode</button>` : '');
+    return `<tr><td class="hb-muted">${d.id}</td><td class="hb-muted" style="white-space:nowrap">${esc(d.created_at.slice(0, 16).replace('T', ' '))}</td>
+      <td><span class="hb-pill" style="background:${esc(p.color)}33;color:${esc(p.color)}">${esc(p.short)}</span></td>
+      <td><span class="hb-pill" style="background:${color(d.action)}33;color:${color(d.action)}">${esc(d.action.toUpperCase())}</span></td>
+      <td><a href="#" data-research="${esc(d.symbol)}"><b>${esc(d.symbol)}</b></a></td>
+      <td class="num">${d.amount != null ? money(d.amount) : ''}${d.price != null ? `<div class="hb-muted">${qty(d.quantity)} @ ${money(d.price)}</div>` : ''}</td>
+      <td>${d.conviction ? '●'.repeat(d.conviction) + '<span style="opacity:.25">' + '●'.repeat(5 - d.conviction) + '</span>' : ''}</td>
+      <td class="hb-muted" style="white-space:nowrap">${d.target_price ? '🎯 ' + money(d.target_price) : ''}${d.stop_price ? '<br>🛑 ' + money(d.stop_price) : ''}${d.horizon ? '<br>' + esc(d.horizon) : ''}</td>
+      <td class="hb-muted">${esc(d.author_name || '')}</td><td>${whyList(d.reasons, d.thesis)}</td><td>${ep}</td></tr>`; }).join('') + '</tbody>';
+}
+function bindDecButtons(root) {
+  root.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => makeEpisode(Number(b.dataset.ep)));
+  root.querySelectorAll('[data-research]').forEach(a => a.onclick = e => { e.preventDefault(); $('rq').value = a.dataset.research; showTab('research'); doResearch(); });
+}
+async function renderDecisions() {
+  const params = new URLSearchParams({portfolio: $('decPf').value, limit: 500});
+  let rows = await api('/api/hub/decisions?' + params); const act = $('decAct').value;
+  if (act) rows = rows.filter(d => d.action === act);
+  $('decTbl').innerHTML = decTable(rows); bindDecButtons($('decTbl'));
+}
+$('decPf').onchange = $('decAct').onchange = renderDecisions;
+
+async function makeEpisode(id) {
+  const publish = OV.me.is_admin && confirm('Upload to YouTube (private) when finished? Cancel = render only.');
+  try { const r = await post('/api/hub/episode', {decision_id: id, publish, privacy: 'private'});
+    toast('Episode started — about 2–4 minutes. You can keep working.');
+    const poll = async () => { const j = await api('/api/iff/jobs/' + r.job_id);
+      if (j.status === 'done') { toast('🎬 Episode ready: ' + (j.manifest.title || '')); load(); return; }
+      if (j.status === 'error') { toast('Episode failed: ' + j.error, false); return; }
+      setTimeout(poll, 4000); }; poll();
+  } catch (e) { toast(e.message, false); }
+}
+
+// ── publishing ───────────────────────────────────────────────────────────
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+let AP_TZ = 'America/New_York';
+const fmtT = iso => { if (!iso) return '—'; try { return new Date(iso).toLocaleString(undefined, {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: AP_TZ, timeZoneName: 'short'}); } catch (e) { return iso; } };
+async function loadPublishing() {
+  let A; try { A = await api('/api/hub/autopilot'); } catch (e) { $('apSettings').innerHTML = `<div class="hb-msg err">${esc(e.message)}</div>`; return; }
+  AP_TZ = A.tz || AP_TZ;
+  const s = A.settings, admin = OV.me.is_admin, dis = admin ? '' : 'disabled';
+  $('apSettings').innerHTML = `
+    ${A.scheduler_running ? '' : '<div class="hb-msg err">The background scheduler is not running on this server (set IFF_SCHEDULER=1). Runs only happen when started manually.</div>'}
+    <div class="hb-row" style="margin-top:10px"><label class="inline"><input type="checkbox" id="sEn" ${s.enabled ? 'checked' : ''} ${dis}> <b>Run automatically every day</b></label></div>
+    <div class="hb-row"><label class="inline"><input type="checkbox" id="sPub" ${s.auto_publish ? 'checked' : ''} ${dis}> Upload to YouTube (off = render only, for review)</label></div>
+    <div class="hb-row"><label class="inline">Visibility <select id="sPriv" ${dis}>${['public', 'unlisted', 'private'].map(v => `<option ${v === s.privacy ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <span class="hb-muted">public = scheduled to go live at the times below</span></div>
+    <div class="hb-row"><label class="inline">Produce at <input id="sRun" type="time" value="${esc(s.run_time)}" ${dis}></label>
+      <label class="inline">Episode live <input id="sEp" type="time" value="${esc(s.episode_time)}" ${dis}></label></div>
+    <div class="hb-row"><label class="inline">Shorts live ${s.short_times.map((t, i) => `<input class="sSh" type="time" value="${esc(t)}" ${dis}>`).join(' ')}</label></div>
+    <div class="hb-row">${DAYS.map((d, i) => `<label class="inline"><input type="checkbox" class="sDay" value="${i}" ${s.days.includes(i) ? 'checked' : ''} ${dis}>${d}</label>`).join('')}</div>
+    <div class="hb-row"><label class="inline">Weekly review <select id="sWk" ${dis}><option value="-1">off</option>${DAYS.map((d, i) => `<option value="${i}" ${s.weekly_day === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+      <label class="inline">at <input id="sWkT" type="time" value="${esc(s.weekly_time)}" ${dis}></label>
+      <label class="inline"><input type="checkbox" id="sCap" ${s.upload_captions ? 'checked' : ''} ${dis}> Upload captions</label></div>
+    <div class="hb-muted">Times are ${esc(A.tz)}. YouTube API quota: ≈${A.quota.daily_units.toLocaleString()} units/day (+${A.quota.weekly_extra.toLocaleString()} on the weekly day) of the default ${A.quota.limit.toLocaleString()}.</div>
+    ${admin ? `<div class="hb-row" style="margin-top:12px"><button class="hb-btn" id="sSave">Save schedule</button><button class="hb-btn ghost" id="sRunNow">Run today now</button><button class="hb-btn ghost" id="sRender">Render only (no upload)</button></div>` : ''}`;
+  const ch = A.channel;
+  $('apChannel').innerHTML = ch.connected
+    ? `<div class="hb-msg ok">✔ Connected: <b>${esc(ch.account)}</b> (${esc(ch.handle)}) · ${Number(ch.subscribers || 0).toLocaleString()} subscribers</div>`
+    : `<div class="hb-msg err">${esc(ch.message)}</div>${ch.client_configured ? '<a class="hb-btn" href="/oauth/youtube/start?next=/hub" style="display:inline-block;margin-top:10px">Connect YouTube</a>' : '<div class="hb-muted" style="margin-top:8px">YOUTUBE_CLIENT_ID / SECRET are not set on the server yet.</div>'}`;
+  const np = A.next_pick, p = A.plan;
+  $('apPlan').innerHTML = `<table class="hb-table">
+    <tr><td>Runs today</td><td>${p.runs_today && s.enabled ? '✅ ' + fmtT(p.run_at) : '— (' + (s.enabled ? 'not a run day' : 'autopilot off') + ')'}</td></tr>
+    <tr><td>Next pick</td><td>${np.source === 'decision' ? `<b>${esc(np.symbol)}</b> — manager decision #${np.decision_id} (${esc(np.by)})` : np.source === 'queue' ? `<b>${esc(np.symbol)}</b> — from the queue` : '<span class="down">Nothing waiting — add to the queue or make a Hub decision</span>'}</td></tr>
+    <tr><td>Episode live</td><td>${fmtT(p.episode_at)}</td></tr>
+    <tr><td>Shorts live</td><td>${p.short_times.map(fmtT).join('<br>')}</td></tr>
+    ${p.weekly_at ? `<tr><td>Weekly review</td><td>${fmtT(p.weekly_at)}</td></tr>` : ''}</table>`;
+  const pfOpts = OV.portfolios.filter(x => OV.me.portfolios.includes(x.key)).map(x => `<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('');
+  $('qPf').innerHTML = (admin ? '<option value="">Auto-choose</option>' : '') + pfOpts;
+  $('qTbl').innerHTML = A.queue.length ? '<tbody>' + A.queue.map((q, i) => `<tr><td class="hb-muted">${i + 1}</td><td><b>${esc(q.query)}</b><div class="hb-muted">${esc(q.portfolio ? (pf(q.portfolio) || {}).name || q.portfolio : 'auto')} · ${esc(q.added_by || '')}</div></td>
+      <td style="white-space:nowrap"><button class="hb-btn sm ghost" data-qmove="${q.id}" data-dir="-1">↑</button><button class="hb-btn sm ghost" data-qmove="${q.id}" data-dir="1">↓</button><button class="hb-btn sm ghost" data-qdel="${q.id}">✕</button></td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">Empty.</td></tr></tbody>';
+  const badge = st => ({done: 'up', failed: 'down'})[st] || '';
+  $('runTbl').innerHTML = A.runs.length ? '<thead><tr><th>Day</th><th>Status</th><th>Pick</th><th>Upload</th></tr></thead><tbody>' + A.runs.map(r => {
+    const d = r.detail || {}, up = d.upload || {};
+    const upTxt = up.episode ? `<a href="${esc(up.episode.url)}" target="_blank" rel="noopener">episode</a>${(up.shorts || []).map((x, i) => ` · <a href="${esc(x.url || x.short_url)}" target="_blank" rel="noopener">short ${i + 1}</a>`).join('')}` : esc(up.skipped || (d.publish ? '' : 'render only'));
+    return `<tr><td>${esc(r.run_date)}</td><td class="${badge(r.status)}">${esc(r.status)}${d.error ? `<div class="hb-muted">${esc(d.error).slice(0, 160)}</div>` : ''}</td>
+      <td>${d.pick && d.pick.symbol ? esc(d.pick.symbol) : '<span class="hb-muted">' + esc((d.pick || {}).note || '—') + '</span>'}${d.episode ? `<div class="hb-muted">${esc(d.episode.title || '')}</div>` : ''}</td><td>${upTxt}</td></tr>`; }).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">No runs yet.</td></tr></tbody>';
+  if (admin) {
+    $('sSave').onclick = async () => {
+      const body = {enabled: $('sEn').checked, auto_publish: $('sPub').checked, privacy: $('sPriv').value, run_time: $('sRun').value, episode_time: $('sEp').value,
+        short_times: [...document.querySelectorAll('.sSh')].map(x => x.value).filter(Boolean), days: [...document.querySelectorAll('.sDay')].filter(x => x.checked).map(x => Number(x.value)),
+        weekly_day: Number($('sWk').value), weekly_time: $('sWkT').value, upload_captions: $('sCap').checked};
+      if (body.auto_publish && !ch.connected) { toast('Connect the YouTube channel first', false); return; }
+      try { await post('/api/hub/autopilot/settings', body); toast('Schedule saved'); loadPublishing(); } catch (e) { toast(e.message, false); } };
+    const run = async publish => {
+      const ranToday = A.runs.find(r => r.run_date === p.day);
+      let force = false;
+      if (ranToday) { if (!confirm(`Today's run already ${ranToday.status}. Run again? (may post a second episode)`)) return; force = true; }
+      else if (!confirm(publish ? 'Run today now and upload per the schedule?' : 'Render today now without uploading?')) return;
+      try { await post('/api/hub/autopilot/run', {force, publish}); toast('Started — refresh in a few minutes to see the result'); } catch (e) { toast(e.message, false); } };
+    $('sRunNow').onclick = () => run(true); $('sRender').onclick = () => run(false);
+  }
+  $('qAdd').onclick = async () => { try { await post('/api/hub/queue', {query: $('qQuery').value, portfolio: $('qPf').value}); $('qQuery').value = ''; loadPublishing(); } catch (e) { toast(e.message, false); } };
+  document.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { try { await post('/api/hub/queue', {id: Number(b.dataset.qdel)}, 'DELETE'); loadPublishing(); } catch (e) { toast(e.message, false); } });
+  document.querySelectorAll('[data-qmove]').forEach(b => b.onclick = async () => { try { await post('/api/hub/queue', {id: Number(b.dataset.qmove), move: Number(b.dataset.dir)}); loadPublishing(); } catch (e) { toast(e.message, false); } });
+}
+
+// ── managers ─────────────────────────────────────────────────────────────
+function renderManagers() {
+  const admin = OV.me.is_admin;
+  $('mgrCards').innerHTML = OV.portfolios.map(p => `<div class="hb-card"><span class="hb-pill" style="background:${esc(p.color)}33;color:${esc(p.color)}">${esc(p.name)}</span>
+    ${admin ? `<div style="margin-top:10px;display:grid;gap:8px">
+      <input data-f="name" data-k="${esc(p.key)}" placeholder="Manager name" value="${esc(p.manager.name === 'Unassigned' ? '' : p.manager.name)}">
+      <input data-f="email" data-k="${esc(p.key)}" placeholder="Login email" value="${esc(p.manager.email || '')}">
+      <input data-f="title" data-k="${esc(p.key)}" placeholder="Title" value="${esc(p.manager.title || '')}">
+      <textarea data-f="bio" data-k="${esc(p.key)}" placeholder="Short bio (shown on episodes later)">${esc(p.manager.bio || '')}</textarea>
+      <button class="hb-btn" data-save="${esc(p.key)}">Save</button></div>`
+    : `<div class="hb-big" style="font-size:1.15rem">${esc(p.manager.name)}</div><div class="hb-muted">${esc(p.manager.title || '')}</div><p style="font-size:.88rem">${esc(p.manager.bio || '')}</p>`}
+    <div class="hb-muted" style="margin-top:8px">Target ${esc(p.target)} · ${esc(p.allowed_assets.join(', '))}</div></div>`).join('');
+  const fx = Object.entries(OV.fx_rates || {}).sort();
+  $('fxTbl').innerHTML = '<thead><tr><th>Currency</th><th class="num">Rate</th><th>Source</th><th>Updated</th><th></th></tr></thead><tbody>' + fx.map(([c, v]) =>
+    `<tr><td><b>${esc(c)}</b></td><td class="num">${admin ? `<input data-fx="${esc(c)}" type="number" step="0.01" value="${(v.rate * 100).toFixed(2)}" style="width:90px"> %` : pctPlain(v.rate, 2)}</td>
+     <td class="hb-muted">${esc(v.source)}</td><td class="hb-muted">${esc(v.updated_at || '—')}</td><td>${admin ? `<button class="hb-btn sm ghost" data-fxsave="${esc(c)}">Save</button>` : ''}</td></tr>`).join('') + '</tbody>';
+  document.querySelectorAll('[data-fxsave]').forEach(b => b.onclick = async () => {
+    const c = b.dataset.fxsave, v = Number(document.querySelector(`[data-fx="${c}"]`).value) / 100;
+    try { await post('/api/hub/fx-rates', {currency: c, rate: v}); toast(`${c} rate set to ${(v * 100).toFixed(2)}%`); load(); } catch (e) { toast(e.message, false); } });
+  document.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.save, val = f => document.querySelector(`[data-k="${k}"][data-f="${f}"]`).value;
+    try { await post('/api/hub/managers', {portfolio: k, name: val('name'), email: val('email'), title: val('title'), bio: val('bio')}); toast('Manager saved'); load(); }
+    catch (e) { toast(e.message, false); } });
+}
+
+$('refreshBtn').onclick = async () => { $('refreshBtn').disabled = true; $('refreshBtn').textContent = 'Updating…';
+  try { const r = await post('/api/hub/refresh', {}); toast(`Updated: ${r.priced} positions priced, ${r.dividends.length} dividends, ${r.expired.length} expirations`); await load(); }
+  catch (e) { toast(e.message, false); } finally { $('refreshBtn').disabled = false; $('refreshBtn').textContent = '⟳ Update prices'; } };
+
+let saved = null; try { saved = localStorage.getItem('hubTab'); } catch (e) {}
+load().then(() => { if (saved) showTab(saved); }).catch(e => toast(e.message, false));
+})();
+</script>
+{% endblock %}

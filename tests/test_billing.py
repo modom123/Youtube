@@ -207,12 +207,23 @@ class TestIEBCMembership:
     """IEBC Stock Education Membership: separate from Social Optimize tiers."""
 
     def _post(self, client, etype, obj):
+        """POST a webhook event signed exactly the way Stripe signs it."""
+        import hashlib
+        import hmac
+        import time
         import config
+        secret = "whsec_iebc_test"
         orig = config.STRIPE_WEBHOOK_SECRET
-        config.STRIPE_WEBHOOK_SECRET = ""
+        config.STRIPE_WEBHOOK_SECRET = secret
+        payload = json.dumps({"id": "evt_test", "object": "event", "type": etype,
+                              "data": {"object": obj}})
+        ts = int(time.time())
+        sig = hmac.new(secret.encode(), f"{ts}.{payload}".encode(), hashlib.sha256).hexdigest()
         try:
-            return client.post("/billing/webhook", data=json.dumps(
-                {"type": etype, "data": {"object": obj}}), content_type="application/json")
+            resp = client.post("/billing/webhook", data=payload, content_type="application/json",
+                               headers={"Stripe-Signature": f"t={ts},v1={sig}"})
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            return resp
         finally:
             config.STRIPE_WEBHOOK_SECRET = orig
 

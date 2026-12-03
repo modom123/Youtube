@@ -1,0 +1,15 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# File:     data/iff/pick_queue.example.txt
+# Created:  2026-12-01 06:15 UTC
+# Updated:  2026-12-01 10:35 UTC
+# Purpose:  Example pick queue. Copy to data/iff/pick_queue.txt (or use
+#           `python -m iff queue add ...`). One pick per line, run top-down:
+#           QUERY            → auto-chosen portfolio
+#           QUERY | name     → forced portfolio (paycheck, compounder, builder, maverick)
+# ──────────────────────────────────────────────────────────────────────────────
+O | paycheck
+Microsoft | compounder
+NVDA | builder
+SCHD | compounder
+JEPI | paycheck
+AUD/JPY | maverick

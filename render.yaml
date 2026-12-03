@@ -14,9 +14,9 @@ services:
       - key: SECRET_KEY
         generateValue: true
 
-      # ── Database (Supabase pooler — IPv4, works on Render Oregon) ──
+      # ── Database (Supabase pooler). Value is a secret: set it in the dashboard ──
       - key: DATABASE_URL
-        value: postgresql://postgres.ktojldpofqxmjipoibbu:%24Itspossible56%24@aws-1-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require
+        sync: false          # set in the dashboard — never commit credentials
 
       # ── App ─────────────────────────────────────────────────
       - key: APP_BASE_URL
@@ -24,6 +24,14 @@ services:
 
       - key: DATA_DIR
         value: /data
+
+      # ── Investing For Your Future: daily YouTube autopilot ──
+      - key: IFF_SCHEDULER
+        value: "1"
+      - key: IFF_YOUTUBE_CHANNEL
+        value: "@investingforthefuture2050"
+      - key: IFF_SCHEDULE_TZ
+        value: America/New_York
 
       # ── Anthropic ────────────────────────────────────────────
       - key: ANTHROPIC_API_KEY

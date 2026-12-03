@@ -15,25 +15,35 @@ def _get_ffmpeg():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _get_ffprobe() -> Optional[str]:
+    """Find a real ffprobe binary. imageio_ffmpeg only bundles ffmpeg, never
+    ffprobe -- deriving a path by string-replacing "ffmpeg" with "ffprobe" in
+    its bundled binary's path never resolves to a real file, so that never
+    actually works even where a system ffprobe is installed alongside
+    ffmpeg (e.g. via apt). Look on PATH instead, where the real one lives."""
+    import shutil
+    return shutil.which("ffprobe")
+
+
 def _get_duration(path: Path) -> float:
     """Get media duration using ffprobe, with MoviePy fallback."""
-    ffmpeg = _get_ffmpeg()
-    ffprobe = ffmpeg.replace("ffmpeg", "ffprobe")
+    ffprobe = _get_ffprobe()
     duration = 0.0
-    try:
-        r = subprocess.run(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-            capture_output=True, text=True, timeout=10,
-        )
-        val = r.stdout.strip()
-        if val:
-            duration = float(val)
-    except Exception:
-        pass
+    if ffprobe:
+        try:
+            r = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            val = r.stdout.strip()
+            if val:
+                duration = float(val)
+        except Exception:
+            pass
     if duration > 0:
         return duration
-    # ffprobe failed or returned 0 — try MoviePy
+    # ffprobe unavailable/failed or returned 0 — try MoviePy
     try:
         from moviepy import AudioFileClip
         clip = AudioFileClip(str(path))
@@ -47,16 +57,29 @@ def _get_duration(path: Path) -> float:
 
 
 def _get_video_duration(path: Path) -> float:
-    """Get video file duration."""
-    ffmpeg = _get_ffmpeg()
-    ffprobe = ffmpeg.replace("ffmpeg", "ffprobe")
+    """Get video file duration, with a MoviePy fallback when ffprobe isn't
+    on PATH -- without this fallback every video clip silently reads as
+    duration 0 and gets discarded, forcing the no-visuals text-card path
+    even when real stock/AI video clips were successfully fetched."""
+    ffprobe = _get_ffprobe()
+    if ffprobe:
+        try:
+            r = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            val = r.stdout.strip()
+            if val:
+                return float(val)
+        except Exception:
+            pass
     try:
-        r = subprocess.run(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-            capture_output=True, text=True, timeout=10,
-        )
-        return float(r.stdout.strip())
+        from moviepy import VideoFileClip
+        clip = VideoFileClip(str(path))
+        duration = float(clip.duration)
+        clip.close()
+        return duration
     except Exception:
         return 0
 
@@ -243,8 +266,13 @@ def _generate_section_cards(
     return cards
 
 
-def _prepare_clip_segment(source: Path, duration: float, width: int, height: int, tmpdir: Path, idx: int) -> Optional[Path]:
-    """Use ffmpeg to create a scaled/cropped segment from a source file."""
+def _prepare_clip_segment(source: Path, duration: float, width: int, height: int, tmpdir: Path, idx: int,
+                           punchy: bool = False) -> Optional[Path]:
+    """Use ffmpeg to create a scaled/cropped segment from a source file.
+
+    punchy=True swaps the uniform soft fade-in/out every clip gets (which,
+    at commercial pacing, reads as a slow, cinematic edit) for mostly hard
+    cuts with an occasional quick dip -- closer to how real ads are cut."""
     ffmpeg = _get_ffmpeg()
     out = tmpdir / f"seg_{idx:04d}.mp4"
 
@@ -260,12 +288,21 @@ def _prepare_clip_segment(source: Path, duration: float, width: int, height: int
         if actual_dur < 0.5:
             start = 0
             actual_dur = min(duration, src_dur)
+
+        if punchy:
+            fade_vf = (f"fade=in:0:4,fade=out:st={max(0, actual_dur-0.2):.2f}:d=0.2"
+                       if idx % 3 == 0 else "")
+        else:
+            fade_vf = f"fade=in:0:6,fade=out:st={max(0, actual_dur-0.3):.2f}:d=0.3"
+        base_vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+        vf = f"{base_vf},{fade_vf}" if fade_vf else base_vf
+
         cmd = [
             ffmpeg, "-y",
             "-ss", f"{start:.2f}",
             "-i", str(source),
             "-t", f"{actual_dur:.2f}",
-            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fade=in:0:6,fade=out:st={max(0, actual_dur-0.3):.2f}:d=0.3",
+            "-vf", vf,
             "-an",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-pix_fmt", "yuv420p",
@@ -273,15 +310,44 @@ def _prepare_clip_segment(source: Path, duration: float, width: int, height: int
             str(out),
         ]
     elif is_image:
+        # Slow Ken Burns zoom instead of a flat static frame -- a plain still
+        # held for 4-8s with zero motion reads as the video "stopping" next to
+        # real video-clip segments. zoompan needs an upscaled source (the
+        # standard workaround for its low-res jitter) and a real frame rate
+        # to look smooth, unlike the old 8fps-static path.
+        #
+        # The upscale must be relative to the SOURCE image (iw*N/ih*N), not a
+        # fixed absolute width like "scale=8000:-1" -- that assumes a
+        # landscape source, and blows up into a ~14,000px-tall intermediate
+        # canvas for a portrait 1080x1920 image (any pre-rendered card:
+        # countdown slides, title cards, the Ad Lab outro splash, ...),
+        # which measured at ~28s to encode a single 5s segment -- dangerously
+        # close to this call's own 30s timeout, and the actual cause of
+        # "Failed to render slide" errors on ranking/countdown videos. A
+        # proportional 3x upscale keeps every aspect ratio fast (~1-5s
+        # measured across portrait and landscape) while still giving zoompan
+        # enough resolution headroom to avoid visible jitter.
+        fps = 25
+        frames = max(1, int(duration * fps))
+        zoom_in = idx % 2 == 0
+        zoom_expr = "min(zoom+0.0015,1.3)" if zoom_in else "if(eq(on,0),1.3,max(zoom-0.0015,1.0))"
+        # zoompan's x/y (the crop window's top-left corner) default to 0,0 --
+        # anchored to the image's top-left corner, not its center. On a
+        # vertical card with centered text, that crops progressively toward
+        # the top-left as zoom increases, dragging the (visually centered)
+        # title/text off to one side instead of zooming in "on" it. Centering
+        # the crop window on every frame keeps it anchored on the content
+        # regardless of zoom level.
         cmd = [
             ffmpeg, "-y",
             "-loop", "1",
             "-i", str(source),
             "-t", f"{duration:.2f}",
-            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}",
+            "-vf", (f"scale=iw*3:ih*3,"
+                    f"zoompan=z='{zoom_expr}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':"
+                    f"d={frames}:s={width}x{height}:fps={fps}"),
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
             "-pix_fmt", "yuv420p",
-            "-r", "8",  # 8fps is fine for static images — 3x faster to encode
             str(out),
         ]
     else:
@@ -308,6 +374,7 @@ def create_video(
     sections: list[dict] = None,
     add_subtitles: bool = False,
     narration_text: str = "",
+    punchy_cuts: bool = False,
 ) -> Path:
     """Assemble the final video from audio and visual assets using ffmpeg directly."""
     output_path = Path(output_path)
@@ -340,7 +407,7 @@ def create_video(
                 if clip_duration < 0.5:
                     break
                 source = all_visuals[idx % len(all_visuals)]
-                seg = _prepare_clip_segment(source, clip_duration, width, height, tmpdir, idx)
+                seg = _prepare_clip_segment(source, clip_duration, width, height, tmpdir, idx, punchy=punchy_cuts)
                 if seg:
                     segments.append(seg)
                     elapsed += clip_duration
@@ -421,6 +488,204 @@ def create_video(
         )
 
     print(f"[video] Video assembled: {final_size / 1024 / 1024:.1f} MB")
+    return output_path
+
+
+def _text_overlay_png(text: str, width: int, height: int, fontsize: int, position: str) -> Path:
+    """Render a full-canvas transparent PNG with just the given text (+ a
+    semi-transparent backing box) at the given position, for compositing via
+    ffmpeg's overlay filter.
+
+    Not drawtext: this build's static ffmpeg binary doesn't include the
+    drawtext filter (confirmed directly -- "Unknown filter 'drawtext'" even
+    though libfreetype/fontconfig are otherwise linked in), so text has to be
+    rendered with PIL and composited as an image instead, same as every other
+    text card in this codebase.
+    """
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    font = _load_font(fontsize)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    pad = 14
+    if position == "bottom_right":
+        x, y = width - tw - 24, height - th - 24
+    else:  # "lower_third", centered
+        x, y = (width - tw) // 2, int(height * 0.74)
+    draw.rectangle([x - pad, y - pad, x + tw + pad, y + th + pad], fill=(0, 0, 0, 140))
+    draw.text((x, y - bbox[1]), text, font=font, fill=(255, 255, 255, 255))
+    tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+    img.save(tmp.name)
+    return Path(tmp.name)
+
+
+def add_commercial_polish(
+    video_path: Path,
+    output_path: Path,
+    width: int,
+    height: int,
+    brand: str = "",
+    hero_text: str = "",
+    cta_text: str = "",
+    color_grade: bool = True,
+) -> Path:
+    """Bake in a persistent corner watermark, one or two timed on-screen text
+    call-outs, and a subtle unified color grade -- the things that make
+    assembled stock footage read as a produced commercial instead of a
+    slideshow. One re-encode pass over the assembled body video; call this
+    BEFORE add_brand_splash() so an outro splash's frozen last frame inherits
+    the same graded/watermarked look. (An intro splash freezes the first
+    frame instead, so it's unaffected either way.)"""
+    ffmpeg = _get_ffmpeg()
+    video_path, output_path = Path(video_path), Path(output_path)
+    dur = _get_video_duration(video_path) or 15.0
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = Path(tmpdir)
+        overlays = []  # list of (png_path, enable_expr_or_None)
+
+        if brand:
+            overlays.append((_text_overlay_png(brand, width, height, 26, "bottom_right"), None))
+        if hero_text:
+            hs = max(1.0, dur * 0.15)
+            he = min(dur - 1.0, hs + 3.5)
+            if he > hs:
+                overlays.append((_text_overlay_png(hero_text, width, height, 46, "lower_third"),
+                                  f"between(t,{hs:.2f},{he:.2f})"))
+        if cta_text:
+            ce, cs = dur, max(1.0, dur - 4.0)
+            if ce > cs:
+                overlays.append((_text_overlay_png(cta_text, width, height, 46, "lower_third"),
+                                  f"between(t,{cs:.2f},{ce:.2f})"))
+
+        if not overlays and not color_grade:
+            import shutil
+            shutil.copy(str(video_path), str(output_path))
+            return output_path
+
+        cmd = [ffmpeg, "-y", "-i", str(video_path)]
+        for png, _ in overlays:
+            cmd += ["-i", str(png)]
+
+        base = "[0:v]eq=contrast=1.08:saturation=1.15:brightness=0.02,curves=preset=medium_contrast[v0]" \
+            if color_grade else "[0:v]null[v0]"
+        chain = [base]
+        for i, (_, enable) in enumerate(overlays):
+            src, dst = f"v{i}", f"v{i+1}"
+            ov = f"overlay=0:0" + (f":enable='{enable}'" if enable else "")
+            chain.append(f"[{src}][{i+1}:v]{ov}[{dst}]")
+        filter_complex = ";".join(chain)
+        final_label = f"v{len(overlays)}"
+
+        cmd += ["-filter_complex", filter_complex, "-map", f"[{final_label}]", "-map", "0:a",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-r", "24",
+                "-c:a", "copy",
+                str(output_path)]
+
+        result = subprocess.run(cmd, capture_output=True, timeout=max(120, int(dur * 6)))
+        if result.returncode != 0 or not output_path.exists():
+            raise RuntimeError(f"Could not apply commercial polish: {result.stderr.decode('utf-8', errors='replace')[-300:]}")
+    return output_path
+
+
+def add_brand_splash(
+    video_path: Path,
+    audio_path: Path,
+    output_path: Path,
+    brand: str,
+    tagline: str,
+    splash_duration: float,
+    width: int,
+    height: int,
+    position: str = "outro",
+) -> Path:
+    """Freeze a frame of video_path, overlay the brand name (+ tagline) over
+    a darkened scrim, and attach it as a splash_duration card with
+    audio_path as its soundtrack (full-volume, no voice).
+
+    position="outro" (default): freezes the LAST frame and APPENDS the card
+    after video_path -- a closing brand/CTA card once the voice has ended.
+    position="intro": freezes the FIRST frame and PREPENDS the card before
+    video_path -- a brief brand flash before the voiceover begins.
+
+    Returns output_path: video_path with the card attached."""
+    if position not in ("intro", "outro"):
+        raise ValueError(f"position must be 'intro' or 'outro', got {position!r}")
+    ffmpeg = _get_ffmpeg()
+    video_path, audio_path, output_path = Path(video_path), Path(audio_path), Path(output_path)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = Path(tmpdir)
+
+        # 1. Grab the anchor frame.
+        frame_path = tmpdir / "anchor_frame.png"
+        if position == "outro":
+            frame_cmd = [ffmpeg, "-y", "-sseof", "-1", "-i", str(video_path),
+                         "-update", "1", "-q:v", "2", str(frame_path)]
+        else:
+            frame_cmd = [ffmpeg, "-y", "-i", str(video_path),
+                         "-vframes", "1", "-q:v", "2", str(frame_path)]
+        r = subprocess.run(frame_cmd, capture_output=True, timeout=30)
+        if r.returncode != 0 or not frame_path.exists():
+            raise RuntimeError(f"Could not extract {position} frame: {r.stderr.decode('utf-8', errors='replace')[-200:]}")
+
+        # 2. Overlay brand + tagline on a darkened copy of that frame so text stays legible.
+        img = Image.open(frame_path).convert("RGB").resize((width, height))
+        scrim = Image.new("RGB", img.size, (0, 0, 0))
+        img = Image.blend(img, scrim, 0.45)
+        draw = ImageDraw.Draw(img)
+        center_x = width // 2
+
+        brand_font = _load_font(min(64, height // 12))
+        bbox = draw.textbbox((0, 0), brand, font=brand_font)
+        by = int(height * 0.42)
+        draw.text((center_x - (bbox[2] - bbox[0]) // 2, by), brand, font=brand_font, fill=(255, 255, 255))
+
+        if tagline:
+            tagline_font = _load_font(min(28, height // 26), bold=False)
+            ty = by + (bbox[3] - bbox[1]) + 20
+            tbbox = draw.textbbox((0, 0), tagline, font=tagline_font)
+            draw.text((center_x - (tbbox[2] - tbbox[0]) // 2, ty), tagline, font=tagline_font, fill=(230, 230, 230))
+
+        card_path = tmpdir / "splash_card.png"
+        img.save(card_path)
+
+        # 3. Turn the card into a splash_duration clip with the given (music-only) audio.
+        splash_clip = tmpdir / "splash.mp4"
+        r = subprocess.run(
+            [ffmpeg, "-y", "-loop", "1", "-i", str(card_path), "-i", str(audio_path),
+             "-t", f"{splash_duration:.2f}",
+             "-vf", "fade=in:0:8",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+             "-pix_fmt", "yuv420p", "-r", "24",
+             "-c:a", "aac", "-b:a", "192k",
+             "-shortest",
+             str(splash_clip)],
+            capture_output=True, timeout=30,
+        )
+        if r.returncode != 0 or not splash_clip.exists():
+            raise RuntimeError(f"Could not build {position} splash clip: {r.stderr.decode('utf-8', errors='replace')[-200:]}")
+
+        # 4. Splice with the main video -- splash first for an intro, last for
+        # an outro. Re-encode rather than stream-copy so this is robust to
+        # whichever of create_video()'s two internal encode paths (primary vs.
+        # its own fallback) produced video_path.
+        concat_list = tmpdir / "concat.txt"
+        ordered = [splash_clip, video_path] if position == "intro" else [video_path, splash_clip]
+        concat_list.write_text("".join(f"file '{p}'\n" for p in ordered))
+        r = subprocess.run(
+            [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+             "-pix_fmt", "yuv420p", "-r", "24",
+             "-c:a", "aac", "-b:a", "192k",
+             "-movflags", "+faststart",
+             str(output_path)],
+            capture_output=True, timeout=60,
+        )
+        if r.returncode != 0 or not output_path.exists():
+            raise RuntimeError(f"Could not append {position} splash: {r.stderr.decode('utf-8', errors='replace')[-200:]}")
+
     return output_path
 
 

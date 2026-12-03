@@ -32,6 +32,15 @@ from moviepy import (
 )
 from moviepy.video.fx import FadeIn, FadeOut
 
+from generators import audio_generator
+
+
+class ProductionCancelled(Exception):
+    """Raised mid-produce() when the caller's cancel_check() reports the user
+    cancelled the job — lets the thread stop cleanly instead of grinding
+    through the remaining (often Higgsfield-bound) steps."""
+
+
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_PATH_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -377,9 +386,9 @@ def _clip_with_overlay(clip_path, heading, palette, w, h, duration, idx, total, 
         return None
 
 
-def generate_section_clips(sections, studio, output_dir, progress_cb=None):
+def generate_section_clips(sections, studio, output_dir, progress_cb=None, cancel_check=None):
     """Generate Higgsfield AI clips for each section. Returns dict of {index: clip_path}."""
-    from generators.higgsfield_mcp import generate_clips_via_mcp
+    from generators.higgsfield_mcp import generate_clips
     preset = STUDIO_PRESETS[studio]
     w, h = preset["width"], preset["height"]
     ar = "9:16" if h > w else "16:9"
@@ -398,12 +407,13 @@ def generate_section_clips(sections, studio, output_dir, progress_cb=None):
         progress_cb(f"Generating {len(prompts)} AI clips via Higgsfield...", 5)
 
     model = "kling3_0_turbo"
-    clips = generate_clips_via_mcp(
+    clips = generate_clips(
         prompts=prompts,
         output_dir=output_dir / "clips",
         model_id=model,
         aspect_ratio=ar,
         duration=5,
+        cancel_check=cancel_check,
     )
 
     clip_map = {}
@@ -484,6 +494,8 @@ def produce(
     use_ai_clips: bool = False,
     custom_bgm_path: Optional[str] = None,
     section_media: Optional[dict] = None,
+    voice: Optional[str] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> dict:
     """
     Produce a complete enhanced video.
@@ -497,6 +509,13 @@ def produce(
         progress_cb: Optional callback(message, percent)
         clip_paths: Optional dict {section_index: Path} of pre-generated video clips
         use_ai_clips: If True, generate AI clips via Higgsfield before assembly
+        voice: Voice catalog id for narration -- routed through the same
+            ElevenLabs -> Google Neural2 -> edge-tts -> espeak-ng cascade
+            every other studio uses, instead of always using espeak-ng.
+        cancel_check: Optional callable returning True once the caller wants
+            this job stopped. Checked at every progress checkpoint (including
+            inside the Higgsfield polling loop) so a cancel takes effect within
+            seconds instead of only after the whole production finishes.
 
     Returns:
         dict with output path, duration, resolution, etc.
@@ -508,6 +527,8 @@ def produce(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     def _progress(msg, pct):
+        if cancel_check and cancel_check():
+            raise ProductionCancelled("Cancelled by user")
         if progress_cb:
             progress_cb(msg, pct)
 
@@ -517,7 +538,10 @@ def produce(
     if use_ai_clips and not clip_paths:
         try:
             _progress("Generating AI video clips...", 5)
-            clip_paths = generate_section_clips(sections, studio, output_dir, progress_cb)
+            clip_paths = generate_section_clips(sections, studio, output_dir, progress_cb,
+                                                 cancel_check=cancel_check)
+        except ProductionCancelled:
+            raise
         except Exception as e:
             _progress(f"AI clip generation failed ({e}), using gradient visuals", 8)
             clip_paths = {}
@@ -525,7 +549,7 @@ def produce(
     _progress("Generating voiceover...", 10)
     full_narration = " ".join(s["narration"] for s in sections)
     voice_path = output_dir / "voiceover.mp3"
-    _tts_espeak(full_narration, voice_path)
+    audio_generator.generate_audio(full_narration, voice_path, voice=voice)
     voice_clip = AudioFileClip(str(voice_path))
     voice_dur = voice_clip.duration
 

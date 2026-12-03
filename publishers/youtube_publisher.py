@@ -172,10 +172,21 @@ def upload_video(
     is_short: bool = False,
     category_id: str = "22",  # People & Blogs
     notify_subscribers: bool = False,
+    contains_synthetic_media: bool | None = None,
+    publish_at: str | None = None,
+    service=None,
     user_id: int | None = None,
 ) -> dict:
-    """Upload a video to YouTube. Returns the video metadata dict."""
-    youtube = _get_authenticated_service(user_id)
+    """Upload a video to YouTube. Returns the video metadata dict.
+
+    contains_synthetic_media: set True for realistic AI-generated presenters/voices
+    (YouTube's altered-or-synthetic-content disclosure).
+    publish_at: RFC3339 time to auto-publish (requires privacy="private").
+    service: an authenticated YouTube client (e.g. from a channel connected in the
+    dashboard); otherwise the channel user_id connected on the Accounts page
+    (or the job thread's user), then YOUTUBE_REFRESH_TOKEN / token file.
+    """
+    youtube = service or _get_authenticated_service(user_id)
 
     body = {
         "snippet": {
@@ -190,6 +201,11 @@ def upload_video(
             "notifySubscribers": notify_subscribers,
         },
     }
+    if contains_synthetic_media is not None:
+        body["status"]["containsSyntheticMedia"] = bool(contains_synthetic_media)
+    if publish_at:
+        body["status"]["privacyStatus"] = "private"
+        body["status"]["publishAt"] = publish_at
 
     media = googleapiclient.http.MediaFileUpload(
         str(video_path),
@@ -232,7 +248,7 @@ def upload_video(
     except Exception:
         actual_privacy = privacy
     warning = None
-    if privacy != "private" and actual_privacy == "private":
+    if privacy != "private" and not publish_at and actual_privacy == "private":
         warning = ("YouTube set this video to PRIVATE. Uploads from a Google Cloud project that "
                    "hasn't passed the YouTube API Services audit are locked to private. "
                    "Request the audit in Google Cloud Console, or change visibility in YouTube Studio.")

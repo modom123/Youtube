@@ -108,6 +108,9 @@ def app(db_conn):
         "WTF_CSRF_ENABLED": False,
         "SERVER_NAME": None,
         "RATELIMIT_ENABLED": False,
+        # Production pins the session cookie to .socialoptimize.online; the test
+        # client runs on localhost and would never send it back, so no login sticks.
+        "SESSION_COOKIE_DOMAIN": None,
     })
     # Disable rate limiter for tests
     from extensions import limiter
