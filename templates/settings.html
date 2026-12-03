@@ -97,15 +97,46 @@
         {% endfor %}
       </select>
     </div>
+    <button class="btn btn-primary btn-block" onclick="saveDefaults()">Save Defaults</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title mb-16"><span class="accent">▶️</span> Auto-Publish to YouTube</div>
+    {% if not youtube_connected %}
+    <div style="font-size:13px;color:var(--red);margin-bottom:12px;">
+      YouTube is not connected. <a href="/accounts">Connect YouTube</a> first, or auto-publish will be skipped.
+    </div>
+    {% endif %}
     <div class="form-group">
-      <label>Default Privacy</label>
-      <select id="def-privacy">
-        <option value="private">Private (review before publishing)</option>
-        <option value="unlisted">Unlisted</option>
-        <option value="public">Public</option>
+      <label>Auto-publish finished videos</label>
+      <select id="ap-enabled">
+        <option value="0" {% if not user.auto_publish_youtube %}selected{% endif %}>Off — I'll publish manually</option>
+        <option value="1" {% if user.auto_publish_youtube %}selected{% endif %}>On — send every finished video to YouTube</option>
       </select>
     </div>
-    <button class="btn btn-primary btn-block" onclick="saveDefaults()">Save Defaults</button>
+    <div class="form-group">
+      <label>Visibility</label>
+      <select id="ap-privacy">
+        {% set ap_priv = user.auto_publish_privacy or 'public' %}
+        <option value="public" {% if ap_priv == 'public' %}selected{% endif %}>Public</option>
+        <option value="unlisted" {% if ap_priv == 'unlisted' %}selected{% endif %}>Unlisted</option>
+        <option value="private" {% if ap_priv == 'private' %}selected{% endif %}>Private (review in YouTube Studio)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>When</label>
+      <select id="ap-mode" onchange="document.getElementById('ap-time-group').style.display = this.value === 'daily' ? '' : 'none'">
+        {% set ap_mode = user.auto_publish_mode or 'now' %}
+        <option value="now" {% if ap_mode == 'now' %}selected{% endif %}>As soon as each video is ready</option>
+        <option value="daily" {% if ap_mode == 'daily' %}selected{% endif %}>One video per day at a set time</option>
+      </select>
+    </div>
+    <div class="form-group" id="ap-time-group" {% if (user.auto_publish_mode or 'now') != 'daily' %}style="display:none"{% endif %}>
+      <label>Daily time (UTC)</label>
+      <input type="time" id="ap-time" value="{{ user.auto_publish_time or '15:00' }}">
+      <div style="font-size:11px;opacity:.7;margin-top:4px;">Extra videos queue up for the following days.</div>
+    </div>
+    <button class="btn btn-primary btn-block" onclick="saveAutoPublish()">Save Auto-Publish</button>
   </div>
 
   <div class="card">
@@ -305,6 +336,24 @@ async function loadApiStatus() {
           ${btn}
         </div>
       </div>`;
+  }
+}
+
+async function saveAutoPublish() {
+  const resp = await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      auto_publish_youtube: document.getElementById('ap-enabled').value === '1',
+      auto_publish_privacy: document.getElementById('ap-privacy').value,
+      auto_publish_mode: document.getElementById('ap-mode').value,
+      auto_publish_time: document.getElementById('ap-time').value,
+    }),
+  });
+  if (resp.ok) {
+    toast('success', 'Saved', 'Auto-publish settings updated.');
+  } else {
+    toast('error', 'Error', 'Could not save auto-publish settings.');
   }
 }
 

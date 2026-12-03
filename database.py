@@ -160,6 +160,11 @@ def init_db():
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_status TEXT DEFAULT 'none'")
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_plan TEXT DEFAULT ''")
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_subscription_id TEXT DEFAULT ''")
+        # Auto-publish finished videos to YouTube
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_publish_youtube INTEGER DEFAULT 0")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_publish_privacy TEXT DEFAULT 'public'")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_publish_mode TEXT DEFAULT 'now'")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_publish_time TEXT DEFAULT '15:00'")
         conn.execute("""
         CREATE TABLE IF NOT EXISTS social_accounts (
             id          SERIAL PRIMARY KEY,
@@ -383,6 +388,7 @@ def init_db():
             error_msg   TEXT
         )
         """)
+        conn.execute("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS privacy TEXT DEFAULT 'public'")
         conn.execute("""
         CREATE TABLE IF NOT EXISTS batch_jobs (
             id              TEXT PRIMARY KEY,
@@ -1812,12 +1818,13 @@ def get_published_videos(user_id: int):
 
 # ── Feature 2: Content Calendar / Scheduler ───────────────────────────────────
 
-def create_scheduled_post(user_id: int, job_id: int, platform: str, scheduled_at: str) -> int:
+def create_scheduled_post(user_id: int, job_id: int, platform: str, scheduled_at: str,
+                          privacy: str = "public") -> int:
     with get_conn() as conn:
         cur = conn.execute("""
-            INSERT INTO scheduled_posts (user_id, job_id, platform, scheduled_at)
-            VALUES (%s,%s,%s,%s) RETURNING id
-        """, (user_id, job_id, platform, scheduled_at))
+            INSERT INTO scheduled_posts (user_id, job_id, platform, scheduled_at, privacy)
+            VALUES (%s,%s,%s,%s,%s) RETURNING id
+        """, (user_id, job_id, platform, scheduled_at, privacy))
         return cur.fetchone()["id"]
 
 
@@ -1861,7 +1868,8 @@ def get_due_scheduled_posts():
     now = datetime.utcnow().isoformat()
     with get_conn() as conn:
         rows = conn.execute("""
-            SELECT sp.*, j.video_path, j.thumbnail_path, j.title as job_title
+            SELECT sp.*, j.video_path, j.thumbnail_path, j.title as job_title,
+                   j.topic, j.description, j.manifest_path, j.format
             FROM scheduled_posts sp
             LEFT JOIN jobs j ON j.id = sp.job_id
             WHERE sp.status = 'pending' AND sp.scheduled_at <= %s
