@@ -1,3 +1,9 @@
+<!--
+  File:         BUSINESS_PLAN.md
+  Last updated: 2026-12-03 04:07 UTC
+  Change:       Added Section 12 — IEBC Fund Lineup (Income, Growth & Income, Growth, Aggressive Growth)
+-->
+
 # Social Optimize — 5-Year Business Plan
 ## Path to $100M ARR by Year 5
 
@@ -364,7 +370,27 @@ Target: Keep infrastructure under 5% of revenue.
 
 ---
 
-## 12. Immediate Action Items (Next 30 Days)
+## 12. IEBC Fund Lineup
+
+Four funds, listed from lowest to highest risk. Always present them in this order and with these exact names.
+
+| # | Fund | Objective | Typical Holdings | Risk |
+|---|------|-----------|------------------|------|
+| 1 | **IEBC Income Fund** | Steady current income and capital preservation | Investment-grade bonds, dividend-paying equities | Low |
+| 2 | **IEBC Growth & Income Fund** | Balance of current income and long-term appreciation | Blend of dividend payers and growth equities, some fixed income | Moderate |
+| 3 | **IEBC Growth Fund** | Long-term capital appreciation | Growth equities; little or no income focus | Higher |
+| 4 | **IEBC Aggressive Growth Fund** | Maximum capital appreciation; accepts high volatility | Small/mid-cap and high-growth equities, concentrated positions | Highest |
+
+### Naming & Compliance Notes
+- The **IEBC** prefix makes the names distinctive and searchable; generic "Growth Fund" / "Income Fund" names are widely used.
+- Under the SEC's amended Names Rule (Rule 35d-1, 2023), names suggesting a characteristic such as "Growth" or "Income" generally require an 80% investment policy consistent with the name.
+- Define "Aggressive" explicitly in each prospectus (e.g., volatility or market-cap criteria).
+- [ ] Have compliance counsel review all four names before launch
+- [ ] Run trademark search on the IEBC fund names
+
+---
+
+## 13. Immediate Action Items (Next 30 Days)
 
 ### Week 1-2: Infrastructure (CRITICAL)
 - [ ] Migrate SQLite to PostgreSQL (Render managed, $7/mo)
