@@ -1443,7 +1443,7 @@ def upsert_account(platform, username, display_name=None, avatar_url=None,
         if existing:
             conn.execute("""
                 UPDATE social_accounts SET display_name=%s, avatar_url=%s, access_token=%s,
-                refresh_token=%s, account_id=%s, followers=%s, is_active=1
+                refresh_token=COALESCE(%s, refresh_token), account_id=%s, followers=%s, is_active=1
                 WHERE id=%s
             """, (display_name, avatar_url, access_token, refresh_token, account_id,
                   followers, existing["id"]))

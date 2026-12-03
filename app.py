@@ -159,6 +159,13 @@ def _run_job_thread_inner(job_id: int, params: dict, user_id: int = None):
         print(f"[job #{job_id}] Higgsfield token setup failed (non-fatal): {e}")
         blog.warn(f"Higgsfield token setup failed: {e}")
 
+    # Uploads from this job go to this user's connected YouTube channel
+    try:
+        from publishers import youtube_publisher as _ytp
+        _ytp.set_user(user_id)
+    except Exception as e:
+        print(f"[job #{job_id}] YouTube user binding failed (non-fatal): {e}")
+
     raw_model = params.get("ai_model", "auto")
     user_row = db.get_user_by_id(user_id) if user_id else {}
     tier = (user_row or {}).get("subscription_tier", "starter")
@@ -409,6 +416,7 @@ def quickpost_publish(job_id):
                 keywords=[],
                 platforms=[platform],
                 privacy="public",
+                user_id=current_user.id,
             )
             pub_result = pub_results.get(platform, {})
         else:
@@ -813,6 +821,7 @@ def api_publish_job(job_id):
         hashtags=hashtags, keywords=keywords,
         platforms=platforms, privacy=privacy,
         is_short=is_short, cdn_url=cdn_url,
+        user_id=current_user.id,
     )
 
     existing = job.get("publish_results") or {}
@@ -4593,6 +4602,7 @@ def api_clipper_clip_publish(clip_job_id, clip_idx):
             keywords=[],
             platforms=[platform],
             privacy="public",
+            user_id=current_user.id,
         )
         return jsonify({"ok": True, "result": results.get(platform, {})})
     except Exception as e:
@@ -5375,7 +5385,7 @@ def _execute_scheduled_post(post: dict):
     import social_optimize
     title = post.get("job_title") or "Scheduled Video"
     description = post.get("description") or title
-    social_optimize.publish_to_platforms(
+    results = social_optimize.publish_to_platforms(
         video_path=video_path,
         title=title,
         description=description,
@@ -5385,7 +5395,18 @@ def _execute_scheduled_post(post: dict):
         privacy="public",
         is_short=(post.get("format") == "short"),
         cdn_url=post.get("cdn_url") or "",
+        user_id=post.get("user_id"),
     )
+    # publish_to_platforms records failures instead of raising — surface them so the
+    # post is marked "error" with the real reason rather than falsely "posted".
+    result = results.get(platform) or {}
+    if not result:
+        raise RuntimeError(f"No publish result returned for {platform}")
+    if result.get("error"):
+        raise RuntimeError(f"{platform} upload failed: {result['error']}")
+    if result.get("status") == "skipped":
+        raise RuntimeError(f"{platform} skipped: {result.get('reason', 'unknown reason')}")
+    return result
 
 
 def _send_sequence_step_email(to_email: str, subject: str, body: str) -> bool:
