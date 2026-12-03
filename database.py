@@ -156,6 +156,10 @@ def init_db():
         """)
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS assistant_enabled INTEGER DEFAULT 1")
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS default_voice TEXT DEFAULT 'en-US-Studio-O'")
+        # IEBC Stock Education Membership — tracked separately from subscription_tier
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_status TEXT DEFAULT 'none'")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_plan TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS iebc_member_subscription_id TEXT DEFAULT ''")
         conn.execute("""
         CREATE TABLE IF NOT EXISTS social_accounts (
             id          SERIAL PRIMARY KEY,
@@ -1388,6 +1392,15 @@ def get_user_by_stripe_customer(stripe_customer_id: str):
     with get_conn() as conn:
         return row_to_dict(conn.execute(
             "SELECT * FROM users WHERE stripe_customer_id=%s", (stripe_customer_id,)
+        ).fetchone())
+
+
+def get_user_by_iebc_subscription(subscription_id: str):
+    if not subscription_id:
+        return None
+    with get_conn() as conn:
+        return row_to_dict(conn.execute(
+            "SELECT * FROM users WHERE iebc_member_subscription_id=%s", (subscription_id,)
         ).fetchone())
 
 

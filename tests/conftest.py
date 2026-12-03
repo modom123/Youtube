@@ -92,7 +92,6 @@ def db_conn(_init_test_db):
             "social_accounts", "jobs", "settings", "users",
         ]:
             conn.execute(f"DELETE FROM {table}")
-    conn.close()
     return db
 
 

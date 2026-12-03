@@ -94,6 +94,112 @@ def checkout(tier_name):
     return redirect(session.url, code=303)
 
 
+# ── IEBC Stock Education Membership ──────────────────────────────────────────
+
+def _iebc_price_ids() -> dict:
+    """Map Stripe price ID -> membership plan name (monthly/annual)."""
+    return {
+        p["stripe_price_id"]: name
+        for name, p in config.IEBC_MEMBERSHIP["plans"].items()
+        if p.get("stripe_price_id")
+    }
+
+
+def _is_iebc(obj) -> bool:
+    """True if a Stripe subscription/session/invoice belongs to the IEBC membership."""
+    tag = config.IEBC_MEMBERSHIP["metadata_product"]
+    # Subscriptions/sessions carry metadata directly; invoices carry it under subscription_details
+    for meta in (obj.get("metadata") or {}, (obj.get("subscription_details") or {}).get("metadata") or {}):
+        if meta.get("product") == tag:
+            return True
+    sub_id = obj.get("id") if obj.get("object") == "subscription" else obj.get("subscription")
+    if sub_id and db.get_user_by_iebc_subscription(sub_id):
+        return True
+    iebc_prices = _iebc_price_ids()
+    for key in ("items", "lines"):  # subscription items / invoice lines
+        for item in ((obj.get(key) or {}).get("data") or []):
+            price = item.get("price") or {}
+            if price.get("id") in iebc_prices:
+                return True
+    return False
+
+
+@billing_bp.route("/membership/<plan>")
+@login_required
+def membership_checkout(plan):
+    """Start Stripe Checkout for the IEBC membership ($4.99/mo or $49.99/yr)."""
+    plans = config.IEBC_MEMBERSHIP["plans"]
+    if plan not in plans:
+        return redirect(url_for("billing.billing_page"))
+    price_id = plans[plan].get("stripe_price_id")
+    if not price_id or not config.STRIPE_SECRET_KEY:
+        return jsonify({"error": "IEBC membership is not configured. Set STRIPE_PRICE_IEBC_MONTHLY "
+                                 "and STRIPE_PRICE_IEBC_ANNUAL."}), 400
+
+    customer_id = current_user.stripe_customer_id
+    if not customer_id:
+        customer = stripe.Customer.create(email=current_user.email, name=current_user.name)
+        customer_id = customer.id
+        db.update_user(current_user.id, stripe_customer_id=customer_id)
+
+    meta = {"user_id": str(current_user.id),
+            "product": config.IEBC_MEMBERSHIP["metadata_product"],
+            "plan": plan}
+    session = stripe.checkout.Session.create(
+        customer=customer_id,
+        mode="subscription",
+        line_items=[{"price": price_id, "quantity": 1}],
+        success_url=config.APP_BASE_URL + url_for("billing.checkout_success") + "?session_id={CHECKOUT_SESSION_ID}",
+        cancel_url=config.APP_BASE_URL + url_for("billing.billing_page"),
+        client_reference_id=str(current_user.id),
+        metadata=meta,
+        subscription_data={"metadata": meta},
+        allow_promotion_codes=True,
+        custom_text={"submit": {"message": config.IEBC_MEMBERSHIP["disclaimer"]}},
+    )
+    return redirect(session.url, code=303)
+
+
+def _activate_iebc(user_id: int, plan: str, sub_id: str, status: str = "active"):
+    db.update_user(user_id, iebc_member_status=status,
+                   iebc_member_plan=plan or "", iebc_member_subscription_id=sub_id or "")
+
+
+def _handle_iebc_subscription(sub, deleted: bool = False):
+    user = db.get_user_by_iebc_subscription(sub["id"])
+    if not user:
+        uid = (sub.get("metadata") or {}).get("user_id")
+        user = db.get_user_by_id(int(uid)) if uid else None
+    if not user:
+        cid = sub.get("customer")
+        user = db.get_user_by_stripe_customer(cid) if cid else None
+    if not user:
+        return
+    if deleted:
+        db.update_user(user["id"], iebc_member_status="canceled")
+        return
+    plan = (sub.get("metadata") or {}).get("plan")
+    if not plan:
+        try:
+            plan = _iebc_price_ids().get(sub["items"]["data"][0]["price"]["id"], "")
+        except (KeyError, IndexError, TypeError):
+            plan = ""
+    status = sub.get("status", "active")
+    if status in ("active", "trialing"):
+        mapped = "active"
+    elif status in ("past_due", "unpaid"):
+        mapped = "past_due"
+    else:
+        mapped = "canceled"
+    _activate_iebc(user["id"], plan or user.get("iebc_member_plan", ""), sub["id"], mapped)
+
+
+def _handle_iebc_invoice(invoice, paid: bool):
+    user = db.get_user_by_iebc_subscription(invoice.get("subscription"))
+    if user:
+        db.update_user(user["id"], iebc_member_status="active" if paid else "past_due")
+
+
 @billing_bp.route("/success")
 @login_required
 def checkout_success():
@@ -101,8 +207,12 @@ def checkout_success():
     if session_id and config.STRIPE_SECRET_KEY:
         try:
             session = stripe.checkout.Session.retrieve(session_id)
-            tier_name = session.metadata.get("tier")
             sub_id = session.subscription
+            if session.metadata.get("product") == config.IEBC_MEMBERSHIP["metadata_product"]:
+                if sub_id:
+                    _activate_iebc(current_user.id, session.metadata.get("plan", ""), sub_id)
+                return redirect(url_for("billing.billing_page"))
+            tier_name = session.metadata.get("tier")
             if tier_name and sub_id:
                 db.update_user(
                     current_user.id,
@@ -165,6 +275,22 @@ def webhook():
 
     etype = event["type"]
     data  = event["data"]["object"]
+
+    # IEBC membership events never touch Social Optimize tier/usage fields
+    if _is_iebc(data):
+        if etype in ("customer.subscription.updated", "customer.subscription.created"):
+            _handle_iebc_subscription(data)
+        elif etype == "customer.subscription.deleted":
+            _handle_iebc_subscription(data, deleted=True)
+        elif etype == "checkout.session.completed":
+            uid = (data.get("metadata") or {}).get("user_id")
+            if uid:
+                _activate_iebc(int(uid), data["metadata"].get("plan", ""), data.get("subscription"))
+        elif etype == "invoice.payment_succeeded":
+            _handle_iebc_invoice(data, paid=True)
+        elif etype == "invoice.payment_failed":
+            _handle_iebc_invoice(data, paid=False)
+        return jsonify({"received": True})
 
     if etype in ("customer.subscription.updated", "customer.subscription.created"):
         _handle_subscription(data)
