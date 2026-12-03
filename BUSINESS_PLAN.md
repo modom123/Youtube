@@ -1,3 +1,11 @@
+<!--
+  File:         BUSINESS_PLAN.md
+  Last updated: 2026-12-03 04:15 UTC
+  Change:       Section 12 rewritten — IEBC Stock Education Membership: renamed "funds" to
+                "Model Portfolios", education-only guardrails, $4.99/mo + $49.99/yr pricing,
+                member targets, brokerage affiliate plan
+-->
+
 # Social Optimize — 5-Year Business Plan
 ## Path to $100M ARR by Year 5
 
@@ -364,7 +372,98 @@ Target: Keep infrastructure under 5% of revenue.
 
 ---
 
-## 12. Immediate Action Items (Next 30 Days)
+## 12. IEBC Stock Education Membership
+
+IEBC is a business consulting agency, **not** a registered investment adviser. This line of business is **education only**: a low-cost membership plus a YouTube channel that explains stocks and the reasoning behind four model portfolios.
+
+### 12.1 IEBC Model Portfolios
+
+Four educational model portfolios, listed from lowest to highest risk. Always present them in this order and with these exact names. They are **not** funds: IEBC does not pool, hold or manage anyone's money.
+
+| # | Portfolio | Teaching Focus | Example Holdings Discussed | Risk |
+|---|-----------|----------------|----------------------------|------|
+| 1 | **IEBC Income Portfolio** | Steady income and capital preservation | Dividend payers, bond ETFs | Low |
+| 2 | **IEBC Growth & Income Portfolio** | Balance of income and long-term appreciation | Dividend growers plus quality growth stocks | Moderate |
+| 3 | **IEBC Growth Portfolio** | Long-term capital appreciation | Growth stocks with little or no dividend | Higher |
+| 4 | **IEBC Aggressive Growth Portfolio** | Maximum appreciation, high volatility | Small/mid-cap and high-growth names | Highest |
+
+### 12.2 Education-Only Guardrails
+
+Built to fit the "publisher's exclusion" from adviser registration (*Lowe v. SEC*, 1985). Every rule below applies to every video, post and member email.
+
+- **Impersonal only:** the same content goes to every member. No one-on-one advice and nothing tailored to a person's situation.
+- **Regular schedule:** publish on a fixed cadence (e.g., weekly breakdowns, monthly portfolio review). No urgent, time-sensitive "buy now" alerts.
+- **Disclose positions:** state whether IEBC or the host owns any stock discussed.
+- **No trading ahead:** no buying or selling a discussed stock in the days around publishing a video about it (set a fixed blackout window with counsel).
+- **Disclaimer everywhere:** "For educational purposes only. Not investment advice. IEBC is not a registered investment adviser or broker-dealer. Do your own research or consult a licensed professional." On every video, description, landing page and checkout.
+- **No performance promises:** never promise or imply returns. If you show model portfolio performance, label it hypothetical and include its limits.
+- **Never handle money:** no managed accounts, no pooled money, no account access.
+- [ ] One-time review of the business model, disclaimers and marketing by a securities lawyer before launch
+- [ ] Trademark search on "IEBC Model Portfolios" and the four portfolio names
+
+### 12.3 Membership Pricing
+
+| Plan | Price | Stripe Fee (2.9% + $0.30) | Net per Charge | Effective per Month |
+|------|-------|---------------------------|----------------|---------------------|
+| Monthly | **$4.99/mo** | ~$0.44 (8.9%) | ~$4.55 | $4.55 |
+| Annual | **$49.99/yr** (2 months free) | ~$1.75 (3.5%) | ~$48.24 | ~$4.02 |
+
+- **Push the annual plan** at checkout and in every video call to action: it cuts fees and locks in members up front, which reduces churn.
+- Sell through Stripe/Whop on the web. Avoid Apple/Google in-app purchases (15–30% cut).
+- Free tier: all YouTube videos stay public. The membership adds full portfolio breakdowns, a monthly review, a members-only community and the archive.
+
+### 12.4 Member Targets
+
+Planning assumption: 70% monthly / 30% annual members → **~$4.74 gross / ~$4.39 net per member per month**.
+
+Typical YouTube-to-paid conversion is 1–3% of engaged viewers, and finance memberships see meaningful monthly churn. Plan spending on the **expected** case; treat stretch as upside.
+
+| Milestone | Case | Members | Gross MRR | Gross ARR | Net ARR (after Stripe) |
+|-----------|------|---------|-----------|-----------|------------------------|
+| Month 6 | Low | 1,000 | $4.7K | $57K | $53K |
+| Month 6 | **Expected** | **3,000** | **$14.2K** | **$171K** | **$158K** |
+| Month 6 | Stretch (goal) | 10,000 | $47.4K | $569K | $527K |
+| Month 24 | Low | 10,000 | $47.4K | $569K | $527K |
+| Month 24 | **Expected** | **30,000** | **$142K** | **$1.71M** | **$1.58M** |
+| Month 24 | Stretch (goal) | 100,000 | $474K | $5.69M | $5.27M |
+
+**Rough audience needed:** at 1–3% conversion, 10,000 members needs roughly 330K–1M engaged viewers; 100,000 members needs several million.
+
+**Key metrics to track monthly:** subscribers and views, viewer → free email signup rate, signup → paid conversion, monthly churn, annual-plan share, affiliate funded accounts.
+
+### 12.5 Brokerage Affiliate & Partnership Plan
+
+Brokerage referrals may end up earning as much as, or more than, memberships.
+
+**Phase 1 — Affiliate links (launch):** join one or two brokerage referral/affiliate programs (candidates: Webull, Moomoo, Public, SoFi, Robinhood). They typically pay per new funded account. Verify current payouts and terms directly, as they change often.
+- Include the link in video descriptions and the members' welcome email ("open an account to follow along with the education").
+- **FTC disclosure required:** say clearly, in the video and the description, that IEBC earns a commission from the link.
+- Stay education-only: never tell viewers what to buy at the broker.
+
+**Phase 2 — Formal partnership (~25K+ members or ~250K+ YouTube subscribers):** negotiate a custom deal: higher per-account payout, co-branded education series, sponsored segments.
+- The broker's legal team will review content under FINRA advertising rules; budget time for approvals.
+- Disclose the partnership in all content.
+
+### 12.6 Synergy with Social Optimize
+
+The IEBC stock channel becomes Social Optimize's first flagship customer (dogfooding):
+- Each long YouTube breakdown → AI Clipper produces Shorts, TikToks and Reels automatically.
+- Multi-platform publishing grows the audience at no extra ad spend.
+- Growth results become a public case study for selling Social Optimize.
+
+### 12.7 Launch Checklist
+
+- [ ] Securities lawyer review (model, disclaimers, marketing)
+- [ ] Create Stripe/Whop products: $4.99/mo and $49.99/yr
+- [ ] Build membership landing page with disclaimer and annual-plan default
+- [ ] Set publishing cadence (e.g., 2 long videos/week + daily Shorts via Social Optimize)
+- [ ] Write the standard disclaimer and position-disclosure template
+- [ ] Apply to 1–2 brokerage affiliate programs
+- [ ] Set up a free email list to convert viewers before asking for payment
+
+---
+
+## 13. Immediate Action Items (Next 30 Days)
 
 ### Week 1-2: Infrastructure (CRITICAL)
 - [ ] Migrate SQLite to PostgreSQL (Render managed, $7/mo)

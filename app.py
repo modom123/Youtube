@@ -269,6 +269,12 @@ def push_event(job_id: int, data: dict):
             _job_events[f"_ts_{job_id}"] = _time.time()
 
 
+def _auto_publish_yt(job_id, user_id):
+    """Send a finished video to YouTube if the user turned on auto-publish (never raises)."""
+    from auto_publisher import maybe_auto_publish
+    return maybe_auto_publish(job_id, user_id)
+
+
 def _run_job_thread(job_id: int, params: dict, user_id: int = None):
     try:
         print(f"[job #{job_id}] Thread started")
@@ -303,6 +309,13 @@ def _run_job_thread_inner(job_id: int, params: dict, user_id: int = None):
     except Exception as e:
         print(f"[job #{job_id}] Higgsfield token setup failed (non-fatal): {e}")
         blog.warn(f"Higgsfield token setup failed: {e}")
+
+    # Uploads from this job go to this user's connected YouTube channel
+    try:
+        from publishers import youtube_publisher as _ytp
+        _ytp.set_user(user_id)
+    except Exception as e:  # noqa: BLE001 — never block the job over this
+        print(f"[job #{job_id}] YouTube user binding failed (non-fatal): {e}")
 
     raw_model = params.get("ai_model", "auto")
     user_row = db.get_user_by_id(user_id) if user_id else {}
@@ -429,6 +442,8 @@ def _run_job_thread_inner(job_id: int, params: dict, user_id: int = None):
             completed_at=datetime.now().isoformat(),
             build_log=blog.to_text(),
         )
+        if "youtube" not in (params.get("platforms") or []):
+            _auto_publish_yt(job_id, user_id)
         push_event(job_id, {
             "progress": 100, "step": "Complete!", "status": "done",
             "title": job_title,
@@ -569,6 +584,7 @@ def quickpost_publish(job_id):
                 keywords=[],
                 platforms=[platform],
                 privacy="public",
+                user_id=current_user.id,
             )
             pub_result = pub_results.get(platform, {})
         else:
@@ -1136,6 +1152,7 @@ def api_publish_job(job_id):
         hashtags=hashtags, keywords=keywords,
         platforms=platforms, privacy=privacy,
         is_short=is_short, cdn_url=cdn_url,
+        user_id=current_user.id,
     )
 
     existing = job.get("publish_results") or {}
@@ -3244,7 +3261,9 @@ def api_reply_sms():
 @login_required
 def settings_page():
     user = db.get_user_by_id(current_user.id)
-    return render_template("settings.html", user=user, voices=config.VOICE_CATALOG)
+    youtube_connected = any(a.get("platform") == "youtube" for a in db.get_accounts(user_id=current_user.id))
+    return render_template("settings.html", user=user, voices=config.VOICE_CATALOG,
+                           youtube_connected=youtube_connected)
 
 
 def _apply_settings_update(user_id: int, data: dict) -> None:
@@ -3263,6 +3282,20 @@ def _apply_settings_update(user_id: int, data: dict) -> None:
         valid_ids = {v["id"] for v in config.VOICE_CATALOG}
         if data["default_voice"] in valid_ids:
             updates["default_voice"] = data["default_voice"]
+    if "auto_publish_youtube" in data:
+        updates["auto_publish_youtube"] = 1 if data["auto_publish_youtube"] else 0
+    if data.get("auto_publish_privacy") in ("public", "unlisted", "private"):
+        updates["auto_publish_privacy"] = data["auto_publish_privacy"]
+    if data.get("auto_publish_mode") in ("now", "daily"):
+        updates["auto_publish_mode"] = data["auto_publish_mode"]
+    if "auto_publish_time" in data:
+        t = str(data["auto_publish_time"] or "")
+        try:
+            hh, mm = (int(x) for x in t.split(":"))
+            if 0 <= hh < 24 and 0 <= mm < 60:
+                updates["auto_publish_time"] = f"{hh:02d}:{mm:02d}"
+        except ValueError:
+            pass
     if updates:
         db.update_user(user_id, **updates)
 
@@ -3781,6 +3814,7 @@ def _run_studio_thread(studio_job_id: str, params: dict, user_id: int = None):
             manifest_path=result.manifest_path or None,
             completed_at=datetime.now().isoformat(),
         )
+        _auto_publish_yt(db_job_id, user_id)
 
         with _studio_lock:
             _studio_jobs[studio_job_id].update({
@@ -3983,6 +4017,7 @@ def _run_hw_thread(hw_job_id: str, params: dict, user_id: int = None):
             manifest_path=result.manifest_path or None,
             completed_at=datetime.now().isoformat(),
         )
+        _auto_publish_yt(db_job_id, user_id)
 
         with _hw_lock:
             _hw_jobs[hw_job_id].update({
@@ -4800,6 +4835,12 @@ def _run_batch_thread(batch_id: str, topics: list, common_config: dict, user_id:
         except Exception as e:
             print(f"[batch] Higgsfield token setup failed (non-fatal): {e}")
 
+    try:
+        from publishers import youtube_publisher as _ytp
+        _ytp.set_user(user_id)
+    except Exception as e:  # noqa: BLE001 — never block the batch over this
+        print(f"[batch] YouTube user binding failed (non-fatal): {e}")
+
     total = len(topics)
     completed = 0
     failed = 0
@@ -4844,6 +4885,8 @@ def _run_batch_thread(batch_id: str, topics: list, common_config: dict, user_id:
                 video_path=manifest.get("files", {}).get("video"),
                 completed_at=datetime.now().isoformat(),
             )
+            if "youtube" not in (params.get("platforms") or []):
+                _auto_publish_yt(job_id, user_id)
             completed += 1
             _push_batch_event(batch_id, {
                 "topic": topic, "index": i, "status": "done",
@@ -5847,6 +5890,7 @@ def api_clipper_clip_publish(clip_job_id, clip_idx):
             platforms=[platform],
             privacy="public",
             is_short=True,
+            user_id=current_user.id,
         )
         result = results.get(platform, {})
         # Record the publish so analytics can track clip performance
@@ -6296,6 +6340,7 @@ SCRIPT_SECTIONS:
                       title=brand, video_path=final_video, audio_path=audio_path,
                       script_path=str(out_dir / "manifest.json"),
                       completed_at=datetime.utcnow())
+        _auto_publish_yt(db_job_id, user_id)
 
         # Extract hooks/CTAs from ad copy variants for display
         hooks = [v.headline for v in ad_copy.variants[:3]]
@@ -6733,19 +6778,44 @@ def _execute_scheduled_post(post: dict):
         raise ValueError("Video file not found")
     platform = post.get("platform", "youtube")
     import social_optimize
-    title = post.get("job_title") or "Scheduled Video"
-    description = post.get("description") or title
-    social_optimize.publish_to_platforms(
+    from auto_publisher import SHORT_FORMATS, load_metadata
+    meta = load_metadata({
+        "title": post.get("job_title"), "topic": post.get("topic"),
+        "description": post.get("description"), "manifest_path": post.get("manifest_path"),
+    })
+    results = social_optimize.publish_to_platforms(
         video_path=video_path,
-        title=title,
-        description=description,
-        hashtags=post.get("hashtags") or [],
-        keywords=post.get("keywords") or [],
+        title=meta["title"],
+        description=meta["description"],
+        hashtags=post.get("hashtags") or meta["hashtags"],
+        keywords=post.get("keywords") or meta["keywords"],
         platforms=[platform],
-        privacy="public",
-        is_short=(post.get("format") == "short"),
+        privacy=post.get("privacy") or "public",
+        is_short=(post.get("format") in SHORT_FORMATS),
         cdn_url=post.get("cdn_url") or "",
+        user_id=post.get("user_id"),
+        thumbnail_path=post.get("thumbnail_path"),
     )
+    # publish_to_platforms records failures instead of raising — surface them so the
+    # post is marked "error" with the real reason rather than falsely "posted".
+    result = results.get(platform) or {}
+    if not result:
+        raise RuntimeError(f"No publish result returned for {platform}")
+    if result.get("error"):
+        raise RuntimeError(f"{platform} upload failed: {result['error']}")
+    if result.get("status") == "skipped":
+        raise RuntimeError(f"{platform} skipped: {result.get('reason', 'unknown reason')}")
+    if post.get("job_id"):
+        try:
+            job = db.get_job(post["job_id"]) or {}
+            existing = job.get("publish_results") or {}
+            if isinstance(existing, str):
+                existing = json.loads(existing or "{}")
+            existing[platform] = result
+            db.update_job(post["job_id"], publish_results=existing)
+        except Exception as e:  # noqa: BLE001 — the post itself succeeded
+            print(f"[scheduler] could not record result on job {post['job_id']}: {e}")
+    return result
 
 
 def _send_sequence_step_email(to_email: str, subject: str, body: str) -> bool:
@@ -9231,6 +9301,7 @@ def _run_podcast_thread(pod_job_id: str, params: dict, user_id: int):
             video_path=video_path or audio_path,
             audio_path=audio_path,
         )
+        _auto_publish_yt(db_job_id, user_id)
 
         if user_id:
             try:
@@ -9309,6 +9380,7 @@ def _run_podcast_upload_thread(pod_job_id: str, params: dict, audio_path: str, u
         )
         db.update_job(db_job_id, status="done", progress=100, title=topic,
                       video_path=video_path or audio_path, audio_path=audio_path)
+        _auto_publish_yt(db_job_id, user_id)
 
         _push({
             "status": "done", "progress": 100, "step": "Done!",
@@ -9435,6 +9507,7 @@ def api_podcast_publish(pod_job_id):
             keywords=[],
             platforms=[platform],
             privacy="public",
+            user_id=current_user.id,
         )
         return jsonify({"ok": True, "posted": True, "result": results.get(platform, {})})
     except Exception as exc:
@@ -9915,6 +9988,7 @@ def _run_editing_thread(editing_job_id: str, params: dict, user_id: int = None):
             manifest_path=str(output_dir / "manifest.json"),
             completed_at=datetime.now().isoformat(),
         )
+        _auto_publish_yt(db_job_id, user_id)
         # Save manifest
         import json as _json
         manifest = {**result, "db_job_id": db_job_id, "source_job_id": source_job_id, "sections": sections}
