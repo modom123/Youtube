@@ -54,6 +54,3 @@ mobile/dist/
 mobile/web-build/
 mobile/google-play-key.json
 
-# Investing For Your Future — ledger exports & queue history
-data/iff/exports/
-data/iff/pick_queue_done.txt

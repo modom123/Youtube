@@ -25,14 +25,6 @@ services:
       - key: DATA_DIR
         value: /data
 
-      # ── Investing For Your Future: daily YouTube autopilot ──
-      - key: IFF_SCHEDULER
-        value: "1"
-      - key: IFF_YOUTUBE_CHANNEL
-        value: "@investingforthefuture2050"
-      - key: IFF_SCHEDULE_TZ
-        value: America/New_York
-
       # ── Anthropic ────────────────────────────────────────────
       - key: ANTHROPIC_API_KEY
         sync: false
