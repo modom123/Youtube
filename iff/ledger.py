@@ -14,13 +14,16 @@
   2. prices every open position and the FX rates needed to value it in USD,
   3. credits dividends to longs / charges dividends to shorts,
   4. accrues FX carry, short borrow fees and bond coupons, per position,
-  5. accrues T-bill interest on uninvested cash,
+  5. accrues T-bill interest on free cash (not short-sale collateral),
   6. values each portfolio's blended S&P 500 / bond benchmark,
   7. writes one NAV row per portfolio per day (idempotent).
 
 Accounting model (all values in USD)
 * stock/etf long:  value =  qty × price          cash −= cost on open
-* stock/etf short: value = −qty × price          cash += proceeds on open
+* stock/etf short: value = −qty × price          cash += proceeds on open, but the
+                   proceeds plus SHORT_MARGIN_REQUIREMENT × market value are locked
+                   as collateral (see cash_breakdown); only free cash can be spent
+                   or earn T-bill interest
 * option (long):   value =  contracts × price × 100
 * forex:           value =  margin + dir × units × (price − entry) × quoteUSD
                    margin = units × baseUSD / leverage (1×–10×) set aside on open;
@@ -372,6 +375,70 @@ class Ledger:
         p = self.portfolio(key)
         return p["cash"] + sum(position_value(x, None) for x in self.open_positions(key))
 
+    def cash_breakdown(self, key: str) -> dict:
+        """Where the portfolio's cash is.
+
+        total       — cash balance on the books (includes short-sale proceeds)
+        short_proceeds_held — collateral = current market value of open shorts
+        short_margin_held   — extra margin from our own cash (Reg T, 50% default)
+        free        — what can be spent on new positions and earns T-bill interest
+        """
+        p = self.portfolio(key)
+        nav = self.nav(key)
+        short_mv = sum(-position_value(x, None) for x in self.open_positions(key)
+                       if (x.get("direction") or 1) == -1 and x["asset_type"] in ("stock", "etf"))
+        short_mv = max(short_mv, 0.0)
+        proceeds_held = short_mv
+        margin_held = short_mv * config.SHORT_MARGIN_REQUIREMENT
+        free = p["cash"] - proceeds_held - margin_held
+        pct = (lambda v: v / nav if nav else 0.0)
+        return {"total": round(p["cash"], 2),
+                "short_market_value": round(short_mv, 2),
+                "short_proceeds_held": round(proceeds_held, 2),
+                "short_margin_held": round(margin_held, 2),
+                "collateral_total": round(proceeds_held + margin_held, 2),
+                "margin_requirement": config.SHORT_MARGIN_REQUIREMENT,
+                "free": round(free, 2),
+                "free_pct": pct(free), "total_pct": pct(p["cash"]),
+                "margin_call": free < -0.01}
+
+    def sector_breakdown(self, key: str) -> list[dict]:
+        """Weight of the portfolio by sector (long, short, net), plus free cash and
+        short-sale collateral, so every dollar of NAV is accounted for."""
+        nav = self.nav(key)
+        labels = {"forex": "Currencies (FX margin)", "commodity": "Commodities (futures margin)",
+                  "bond": "Bonds", "option": "Options"}
+        rows: dict[str, dict] = {}
+        for h in self.holdings(key):
+            sec = (h.get("sector") or "").strip() or labels.get(h["asset_type"]) or "Unclassified"
+            r = rows.setdefault(sec, {"sector": sec, "long": 0.0, "short": 0.0, "count": 0})
+            mv = h["market_value"]
+            if h["side"] == "short" and h["asset_type"] in ("stock", "etf"):
+                r["short"] += mv            # negative: a liability
+            else:
+                r["long"] += mv
+            r["count"] += 1
+        out = []
+        for r in rows.values():
+            net = r["long"] + r["short"]
+            out.append({**r, "long": round(r["long"], 2), "short": round(r["short"], 2),
+                        "net": round(net, 2), "gross": round(r["long"] - r["short"], 2),
+                        "weight": net / nav if nav else 0.0,
+                        "long_weight": r["long"] / nav if nav else 0.0,
+                        "short_weight": r["short"] / nav if nav else 0.0, "kind": "sector"})
+        out.sort(key=lambda r: -abs(r["net"]))
+        cb = self.cash_breakdown(key)
+        if cb["collateral_total"]:
+            out.append({"sector": "Short-sale collateral (locked)", "kind": "collateral",
+                        "long": cb["collateral_total"], "short": 0.0, "net": cb["collateral_total"],
+                        "gross": cb["collateral_total"], "count": 0,
+                        "weight": cb["collateral_total"] / nav if nav else 0.0,
+                        "long_weight": cb["collateral_total"] / nav if nav else 0.0, "short_weight": 0.0})
+        out.append({"sector": "Cash (free)", "kind": "cash", "long": cb["free"], "short": 0.0,
+                    "net": cb["free"], "gross": cb["free"], "count": 0, "weight": cb["free_pct"],
+                    "long_weight": cb["free_pct"], "short_weight": 0.0})
+        return out
+
     def position_income(self, position_id: int) -> dict[str, float]:
         with self._conn() as c:
             rows = c.execute("SELECT kind, SUM(amount) s FROM cash_events WHERE position_id=? "
@@ -493,7 +560,7 @@ class Ledger:
         """
         from iff import rules
         spec = config.PORTFOLIOS[key]
-        p = self.portfolio(key)
+        self.portfolio(key)                     # raises for an unknown portfolio
         symbol = symbol.upper()
         direction = -1 if direction == -1 else 1
         if price is None or price <= 0:
@@ -538,9 +605,17 @@ class Ledger:
             raise LedgerError(f"Position size rounds to zero for {symbol} at {price:,.4f}")
         is_short_equity = direction == -1 and asset_type in ("stock", "etf")
         cash_delta = cost if is_short_equity else -cost
-        if cash_delta < 0 and cost > p["cash"] + 0.01:
-            raise LedgerError(f"Not enough cash in {spec.name}: need ${cost:,.2f}, "
-                              f"have ${p['cash']:,.2f}")
+        free = self.cash_breakdown(key)["free"]
+        if cash_delta < 0 and cost > free + 0.01:
+            raise LedgerError(f"Not enough free cash in {spec.name}: need ${cost:,.2f}, "
+                              f"have ${free:,.2f} (short-sale collateral can't be spent)")
+        if is_short_equity:
+            margin = cost * config.SHORT_MARGIN_REQUIREMENT
+            if margin > free + 0.01:
+                raise LedgerError(f"Not enough free cash in {spec.name} to post short margin: "
+                                  f"need ${margin:,.2f} "
+                                  f"({config.SHORT_MARGIN_REQUIREMENT:.0%} of ${cost:,.2f}), "
+                                  f"have ${free:,.2f}")
         existing = self.find_open(key, symbol)
         if asset_type not in ("forex", "commodity"):
             leverage = 1.0
@@ -797,12 +872,19 @@ class Ledger:
             p = self.portfolio(key)
             last = date.fromisoformat(p["last_interest_date"] or p["inception"])
             days = (as_of - last).days
-            if days > 0 and cy > 0 and p["cash"] > 0:
-                amt = round(p["cash"] * cy * days / 365, 2)
+            cb = self.cash_breakdown(key)
+            free = max(cb["free"], 0.0)
+            rebate = config.SHORT_PROCEEDS_REBATE
+            amt = round((free * cy + cb["short_proceeds_held"] * rebate) * days / 365, 2) \
+                if days > 0 else 0.0
+            if amt > 0:
+                note = f"{days}d @ {cy:.2%} on ${free:,.0f} free cash"
+                if cb["short_proceeds_held"]:
+                    note += (f"; short collateral ${cb['collateral_total']:,.0f} "
+                             f"earns {rebate:.2%}")
                 with self._conn() as c:
                     c.execute("INSERT OR IGNORE INTO cash_events(portfolio,event_date,kind,amount,"
-                              "note) VALUES (?,?,?,?,?)", (key, day, "interest", amt,
-                                                          f"{days}d @ {cy:.2%}"))
+                              "note) VALUES (?,?,?,?,?)", (key, day, "interest", amt, note))
                     c.execute("UPDATE portfolios SET cash = cash + ? WHERE key=?", (amt, key))
                 report["interest"][key] = amt
             if days > 0:
@@ -886,10 +968,13 @@ class Ledger:
         days = max((_today() - date.fromisoformat(p["inception"])).days, 0)
         ret = nav / cap - 1
         open_pos = self.open_positions(key)
+        cb = self.cash_breakdown(key)
         return {
             "key": key, "name": spec.name, "short": spec.short, "color": spec.color,
-            "target": spec.target_return, "nav": nav, "cash": p["cash"],
-            "cash_pct": p["cash"] / nav if nav else 0, "return": ret,
+            "target": spec.target_return, "nav": nav,
+            # "cash" / "cash_pct" = free cash: excludes short-sale collateral
+            "cash": cb["free"], "cash_pct": cb["free_pct"],
+            "cash_total": cb["total"], "cash_detail": cb, "return": ret,
             "benchmark_return": (bench / cap - 1) if bench else None,
             "spy_return": (last["spy_nav"] / cap - 1) if last.get("spy_nav") else None,
             "agg_return": (last["agg_nav"] / cap - 1) if last.get("agg_nav") else None,

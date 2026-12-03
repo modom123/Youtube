@@ -785,8 +785,8 @@ def publish_to_platforms(
     privacy: str = "private",
     is_short: bool = False,
     cdn_url: str = "",
-    user_id: int = None,
-    thumbnail_path: str = None,
+    user_id: int | None = None,
+    thumbnail_path: str | None = None,
 ) -> dict:
     """Publish an already-generated video to the requested platforms. Returns per-platform results."""
     results = {}

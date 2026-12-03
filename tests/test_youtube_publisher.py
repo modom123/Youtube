@@ -51,9 +51,9 @@ def test_never_opens_browser_on_server(ytp, db_conn, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "YOUTUBE_TOKEN_FILE", tmp_path / "missing.json")
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
-    with patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_config") as flow:
-        with pytest.raises(ytp.YouTubeNotConnected):
-            ytp._resolve_credentials()
+    with patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_config") as flow, \
+            pytest.raises(ytp.YouTubeNotConnected):
+        ytp._resolve_credentials()
     flow.assert_not_called()
 
 
@@ -69,7 +69,7 @@ def test_reconnect_without_refresh_token_keeps_old_one(db_conn):
                            refresh_token="keep_me", user_id=uid)
     db_conn.upsert_account(platform="youtube", username="@c4", access_token="a2",
                            refresh_token=None, user_id=uid)
-    acct = [a for a in db_conn.get_accounts(user_id=uid) if a["platform"] == "youtube"][0]
+    acct = next(a for a in db_conn.get_accounts(user_id=uid) if a["platform"] == "youtube")
     assert acct["refresh_token"] == "keep_me" and acct["access_token"] == "a2"
 
 
@@ -78,10 +78,10 @@ def test_scheduled_post_failure_is_not_marked_posted(app, tmp_path):
     video.write_bytes(b"x")
     import app as app_module
     with patch("social_optimize.publish_to_platforms",
-               return_value={"youtube": {"error": "YouTube is not connected"}}) as pub:
-        with pytest.raises(RuntimeError, match="not connected"):
-            app_module._execute_scheduled_post(
-                {"video_path": str(video), "platform": "youtube", "user_id": 7})
+               return_value={"youtube": {"error": "YouTube is not connected"}}) as pub, \
+            pytest.raises(RuntimeError, match="not connected"):
+        app_module._execute_scheduled_post(
+            {"video_path": str(video), "platform": "youtube", "user_id": 7})
     assert pub.call_args.kwargs["user_id"] == 7
 
 

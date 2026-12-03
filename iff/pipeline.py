@@ -288,7 +288,7 @@ def _render(snap, at, spec, key, script: VideoScript, board, led: Ledger, trade_
             log.warning("dividend chart failed: %s", e)
     hists = {b["key"]: led.nav_history(b["key"]) for b in board}
     board_png = charts.scoreboard_chart(board, work / "chart_scoreboard.png", hists)
-    alloc_png = charts.allocation_chart(led.holdings(key), led.portfolio(key)["cash"], spec.name,
+    alloc_png = charts.allocation_chart(led.holdings(key), led.cash_breakdown(key)["free"], spec.name,
                                         spec.color, work / "chart_allocation.png")
     chart_for = {"business": div_png, "numbers": price_png, "bull_bear": None,
                  "decision": alloc_png, "scoreboard": board_png}
@@ -444,7 +444,7 @@ def run_weekly(*, publish: bool = False, privacy: str = "private",
     hists = {b["key"]: led.nav_history(b["key"]) for b in board}
     board_png = charts.scoreboard_chart(board, work / "chart_scoreboard.png", hists)
     alloc = {b["key"]: charts.allocation_chart(led.holdings(b["key"]),
-                                               led.portfolio(b["key"])["cash"],
+                                               led.cash_breakdown(b["key"])["free"],
                                                config.PORTFOLIOS[b["key"]].name,
                                                b["color"], work / f"alloc_{b['key']}.png")
              for b in board}

@@ -16,7 +16,7 @@ User settings (users table):
     auto_publish_time     "HH:MM" UTC, used by daily mode
 """
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import database as db
@@ -74,9 +74,10 @@ def load_metadata(job: dict) -> dict:
     return meta
 
 
-def next_daily_slot(user_id: int, time_utc: str, now: datetime = None) -> datetime:
+def next_daily_slot(user_id: int, time_utc: str, now: datetime | None = None) -> datetime:
     """Next free daily slot at time_utc, after any YouTube post already queued for this user."""
-    now = now or datetime.utcnow()
+    # naive UTC, matching how scheduled_posts.scheduled_at is stored and compared
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     try:
         hh, mm = (int(x) for x in (time_utc or "15:00").split(":"))
     except ValueError:
@@ -169,5 +170,5 @@ def _notify(user_id: int, event: str, data: dict) -> None:
     try:
         from notifications import send_notification
         send_notification(user_id, event, data)
-    except Exception:  # noqa: BLE001 — notifications are best-effort
-        pass
+    except Exception as e:  # noqa: BLE001 — notifications are best-effort
+        _log(f"notification failed: {e}")

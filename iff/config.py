@@ -170,7 +170,8 @@ PORTFOLIOS: dict[str, PortfolioSpec] = {
             "forex_position_max": 0.30,      # notional per pair, of NAV
             "forex_total_max": 1.00,         # gross FX notional, of NAV
             "forex_stop_out": 0.50,          # auto-close when 50% of the margin is lost
-            # Short sales (stocks/ETFs): proceeds held as cash, borrow fee accrues daily.
+            # Short sales (stocks/ETFs): proceeds + 50% margin held as collateral
+            # (see SHORT_MARGIN_REQUIREMENT), borrow fee accrues daily.
             "short_position_max": 0.03,      # per short, of NAV, at entry
             "short_total_max": 0.25,         # gross short exposure, marked daily
             # High-yield bonds (individual issues, manual or market priced).
@@ -237,6 +238,20 @@ COMMODITIES = {
 
 FRACTIONAL_SHARES = os.getenv("IFF_FRACTIONAL_SHARES", "1") == "1"
 CASH_TICKER = "^IRX"  # 13-week T-bill yield; uninvested cash accrues at this rate
+
+# ── Short-sale cash handling (stocks/ETFs) ───────────────────────────────────
+# Modeled on a US retail margin account (Reg T):
+# * The sale proceeds are held by the broker as collateral. They count toward the
+#   portfolio's value but cannot be spent on other positions.
+# * On top of the proceeds, SHORT_MARGIN_REQUIREMENT x the short's market value
+#   must be set aside from the portfolio's own cash (Reg T initial margin = 50%,
+#   i.e. 150% of the short's value is held in total).
+# * Both are marked to market daily: if the shorted stock rises, more collateral
+#   is locked up; if it falls, collateral is released back to free cash.
+# * Collateral earns SHORT_PROCEEDS_REBATE (retail brokers typically pay nothing);
+#   only free cash earns the T-bill rate.
+SHORT_MARGIN_REQUIREMENT = float(os.getenv("IFF_SHORT_MARGIN_REQUIREMENT", "0.50"))
+SHORT_PROCEEDS_REBATE = float(os.getenv("IFF_SHORT_PROCEEDS_REBATE", "0.0"))
 
 # ── Brand ─────────────────────────────────────────────────────────────────────
 BRAND = {

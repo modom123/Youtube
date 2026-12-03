@@ -140,7 +140,7 @@ def size_position(ledger: Ledger, key: str, snap: Snapshot, tag: str = "core",
     from iff.ledger import exposure
     spec = config.PORTFOLIOS[key]
     nav = ledger.nav(key)
-    cash = ledger.portfolio(key)["cash"]
+    cash = max(ledger.cash_breakdown(key)["free"], 0.0)   # collateral can't be spent
     at = asset_type_of(snap)
     lim = spec.risk_limits
     if at == "option":
@@ -172,7 +172,10 @@ def size_position(ledger: Ledger, key: str, snap: Snapshot, tag: str = "core",
         cur = existing["cost_basis"] if at in ("forex", "commodity") else exposure(existing)
         target = min(target, max(cap - cur, 0))
     if direction == -1 and at in ("stock", "etf"):
-        return round(max(0.0, target), 2)          # shorts raise cash; no cash needed
+        # Proceeds are locked as collateral; we must also post margin from free cash.
+        req = config.SHORT_MARGIN_REQUIREMENT
+        cap_by_margin = cash / req if req > 0 else target
+        return round(max(0.0, min(target, cap_by_margin)), 2)
     return round(max(0.0, min(target, cash)), 2)
 
 

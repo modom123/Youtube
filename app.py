@@ -325,7 +325,7 @@ def _run_job_thread_inner(job_id: int, params: dict, user_id: int = None):
     try:
         from publishers import youtube_publisher as _ytp
         _ytp.set_user(user_id)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 — never block the job over this
         print(f"[job #{job_id}] YouTube user binding failed (non-fatal): {e}")
 
     raw_model = params.get("ai_model", "auto")
@@ -4849,8 +4849,8 @@ def _run_batch_thread(batch_id: str, topics: list, common_config: dict, user_id:
     try:
         from publishers import youtube_publisher as _ytp
         _ytp.set_user(user_id)
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 — never block the batch over this
+        print(f"[batch] YouTube user binding failed (non-fatal): {e}")
 
     total = len(topics)
     completed = 0
@@ -6789,7 +6789,7 @@ def _execute_scheduled_post(post: dict):
         raise ValueError("Video file not found")
     platform = post.get("platform", "youtube")
     import social_optimize
-    from auto_publisher import load_metadata, SHORT_FORMATS
+    from auto_publisher import SHORT_FORMATS, load_metadata
     meta = load_metadata({
         "title": post.get("job_title"), "topic": post.get("topic"),
         "description": post.get("description"), "manifest_path": post.get("manifest_path"),
@@ -6824,8 +6824,8 @@ def _execute_scheduled_post(post: dict):
                 existing = json.loads(existing or "{}")
             existing[platform] = result
             db.update_job(post["job_id"], publish_results=existing)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 — the post itself succeeded
+            print(f"[scheduler] could not record result on job {post['job_id']}: {e}")
     return result
 
 

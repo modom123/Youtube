@@ -108,6 +108,11 @@
       <div class="hb-table-wrap"><table class="hb-table" id="holdTbl"></table></div>
     </div>
     <div class="hb-card" style="margin-top:16px">
+      <h3>Allocation by sector <span class="hb-muted">— % of portfolio value; shorts shown as negative</span></h3>
+      <div class="hb-table-wrap"><table class="hb-table" id="secTbl"></table></div>
+      <div class="hb-muted" id="cashNote" style="margin-top:10px;font-size:.85rem"></div>
+    </div>
+    <div class="hb-card" style="margin-top:16px">
       <h3>Decisions for this portfolio</h3>
       <div class="hb-table-wrap"><table class="hb-table" id="pfDec"></table></div>
     </div>
@@ -270,7 +275,7 @@ function renderPortfolio() {
   $('pfChart').innerHTML = lineChart([{points: p.history.map(r => ({d: r.d, v: r.nav})), color: p.color, label: p.short},
                                       {points: p.history.map(r => ({d: r.d, v: r.bench})), color: '#9AA5B1', label: 'Benchmark', dash: true}]);
   $('pfStats').innerHTML = `<span>Value <b>${money(p.nav)}</b></span><span>Return <b class="${cls(p.return)}">${pct(p.return)}</b></span>
-    <span>Benchmark <b>${pct(p.benchmark_return)}</b></span><span>Cash <b>${money(p.cash)}</b></span><span>Income <b>${money(p.income)}</b></span><span>Objective: ${esc(p.objective)}</span>`;
+    <span>Benchmark <b>${pct(p.benchmark_return)}</b></span><span>Cash <b>${money(p.cash)}</b> (${pctPlain(p.cash_pct)})</span>${p.cash_detail && p.cash_detail.collateral_total ? `<span>Short collateral <b>${money(p.cash_detail.collateral_total)}</b> (locked)</span>` : ''}<span>Income <b>${money(p.income)}</b></span><span>Objective: ${esc(p.objective)}</span>`;
   const rows = p.holdings.map(h => `<tr>
       <td><a href="#" data-research="${esc(h.symbol)}"><b>${esc(h.symbol)}</b></a><div class="hb-muted">${esc(h.name || '')}</div></td>
       <td>${esc(h.asset_type)}${h.side === 'short' ? ' <span class="hb-pill" style="background:rgba(239,68,68,.18);color:#ef4444">SHORT</span>' : ''}${(h.leverage || 1) > 1 ? ` <span class="hb-pill" style="background:rgba(59,130,246,.18)">${h.leverage}x</span>` : ''}${h.tag === 'special_situation' ? ' ★' : h.tag === 'ipo' ? ' IPO' : ''}</td>
@@ -283,7 +288,24 @@ function renderPortfolio() {
         <button class="hb-btn sm ghost" data-sell="${esc(h.symbol)}" data-frac="0.5">Trim</button>
         <button class="hb-btn sm danger" data-sell="${esc(h.symbol)}" data-frac="1">${h.side === 'short' ? 'Cover' : 'Sell'}</button>
         ${h.price_source === 'manual' ? `<button class="hb-btn sm ghost" data-mprice="${esc(h.symbol)}">Price</button>` : ''}` : ''}</td></tr>`).join('');
-  $('holdTbl').innerHTML = `<thead><tr><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Last</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Capital P&amp;L</th><th class="num">Income</th><th>Why we own it</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="hb-muted">No positions yet — find one in Research &amp; Trade.</td></tr>'}</tbody>`;
+  const C = p.cash_detail || {free: p.cash, free_pct: p.cash_pct, collateral_total: 0};
+  const cashRows = (C.collateral_total ? `<tr><td><b>SHORT COLLATERAL</b><div class="hb-muted">Proceeds ${money(C.short_proceeds_held)} + ${pctPlain(C.margin_requirement)} margin ${money(C.short_margin_held)} — locked</div></td><td>cash (restricted)</td><td></td><td></td><td></td>
+      <td class="num">${money(C.collateral_total)}</td><td class="num">${pctPlain(C.collateral_total / p.nav)}</td><td></td><td></td><td class="hb-muted">Held by the broker against open shorts; can't be spent and earns no T-bill interest</td><td></td></tr>` : '') +
+    `<tr><td><b>CASH</b><div class="hb-muted">Free to invest</div></td><td>cash</td><td></td><td></td><td></td>
+      <td class="num">${money(C.free)}</td><td class="num">${pctPlain(C.free_pct)}</td><td></td><td></td><td class="hb-muted">Earns the 13-week T-bill rate${C.margin_call ? ' — <b style="color:#ef4444">below zero: margin call, cover shorts or sell longs</b>' : ''}</td><td></td></tr>`;
+  $('holdTbl').innerHTML = `<thead><tr><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Last</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Capital P&amp;L</th><th class="num">Income</th><th>Why we own it</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="hb-muted">No positions yet — find one in Research &amp; Trade.</td></tr>'}${cashRows}</tbody>`;
+  const secs = p.sectors || [];
+  const maxW = Math.max(0.0001, ...secs.map(r => Math.abs(r.weight)));
+  const bar = (w, color) => `<div style="height:8px;border-radius:4px;background:${color};width:${Math.min(100, Math.abs(w) / maxW * 100).toFixed(1)}%"></div>`;
+  $('secTbl').innerHTML = secs.length ? `<thead><tr><th>Sector</th><th class="num">Long</th><th class="num">Short</th><th class="num">Net</th><th class="num">Weight</th><th style="width:30%"></th></tr></thead><tbody>` +
+    secs.map(r => `<tr${r.kind !== 'sector' ? ' style="opacity:.85"' : ''}><td>${r.kind === 'sector' ? esc(r.sector) : '<b>' + esc(r.sector) + '</b>'}${r.count ? ` <span class="hb-muted">(${r.count})</span>` : ''}</td>
+      <td class="num">${r.long ? money(r.long) : ''}</td><td class="num down">${r.short ? money(r.short) : ''}</td>
+      <td class="num">${money(r.net)}</td><td class="num"><b>${pctPlain(r.weight)}</b></td>
+      <td>${bar(r.weight, r.kind === 'cash' ? '#9AA5B1' : r.kind === 'collateral' ? '#6B7280' : r.weight < 0 ? '#ef4444' : p.color)}</td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="hb-muted">No positions yet.</td></tr></tbody>';
+  $('cashNote').innerHTML = C.collateral_total
+    ? `<b>How short-sale cash is handled:</b> when we short, the sale proceeds (${money(C.short_proceeds_held)}) stay with the broker as collateral, and we set aside another ${pctPlain(C.margin_requirement)} of the short's value (${money(C.short_margin_held)}) from our own cash, the standard 150% Reg T requirement. Both are re-marked daily: if a shorted stock rises, more cash gets locked; if it falls, cash is released. Collateral can't be used to buy other positions and earns no interest. Only free cash (${money(C.free)}, ${pctPlain(C.free_pct)}) is investable.`
+    : `Free cash ${money(C.free)} (${pctPlain(C.free_pct)} of the portfolio) earns the 13-week T-bill rate until it's invested.`;
   const A = p.analytics;
   $('retTbl').innerHTML = '<thead><tr><th>Period</th><th class="num">Portfolio</th><th class="num">Benchmark</th><th class="num">Difference</th></tr></thead><tbody>' +
     ['1M', '3M', '6M', '1Y', 'YTD', 'Since inception', 'Annualized'].filter(k => A.returns[k]).map(k => [k, A.returns[k]]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num ${cls(v.portfolio)}">${v.portfolio == null ? '<span class="hb-muted">' + esc(v.note || '—') + '</span>' : pct(v.portfolio)}</td>

@@ -281,7 +281,11 @@ class Hub:
                "price": res.price, "quantity": res.quantity, "amount": res.amount,
                "notional": notional, "leverage": lev,
                "weight_after": (cur + notional) / nav if nav else None,
-               "cash_after": self.ledger.portfolio(portfolio)["cash"] + res.cash_delta,
+               # free cash after the trade: a short adds its proceeds but locks them
+               # plus margin as collateral, so free cash goes DOWN by the margin
+               "cash_after": self.ledger.cash_breakdown(portfolio)["free"] + (
+                   -res.amount * config.SHORT_MARGIN_REQUIREMENT
+                   if direction == -1 and at in ("stock", "etf") else res.cash_delta),
                "add_on": res.added_to_existing,
                "side": "short" if direction == -1 else "long"}
         if at == "forex":
@@ -416,6 +420,8 @@ class Hub:
                                      "bench": r["benchmark_nav"]}
                                     for r in self.ledger.nav_history(k)],
                         "watchlist": self.watchlist(k), "allow_short": spec.allow_short,
+                        "cash_detail": self.ledger.cash_breakdown(k),
+                        "sectors": self.ledger.sector_breakdown(k),
                         "analytics": self.ledger.analytics(k),
                         "max_leverage": spec.risk_limits.get("forex_max_leverage", 1.0)})
         return {"portfolios": out, "decisions": self.decisions(limit=50),
