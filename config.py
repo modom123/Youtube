@@ -53,35 +53,6 @@ STRIPE_PRICE_CREATOR  = os.getenv("STRIPE_PRICE_CREATOR", "")
 STRIPE_PRICE_PRO      = os.getenv("STRIPE_PRICE_PRO", "")
 STRIPE_PRICE_AGENCY   = os.getenv("STRIPE_PRICE_AGENCY", "")
 
-# IEBC Stock Education Membership (separate from Social Optimize tiers)
-STRIPE_PRICE_IEBC_MONTHLY = os.getenv("STRIPE_PRICE_IEBC_MONTHLY", "")
-STRIPE_PRICE_IEBC_ANNUAL  = os.getenv("STRIPE_PRICE_IEBC_ANNUAL", "")
-
-IEBC_MEMBERSHIP = {
-    "product_name": "IEBC Stock Education Membership",
-    "metadata_product": "iebc_membership",
-    "plans": {
-        "monthly": {
-            "label": "Monthly",
-            "price": 4.99,
-            "interval": "month",
-            "lookup_key": "iebc_membership_monthly",
-            "stripe_price_id": STRIPE_PRICE_IEBC_MONTHLY,
-        },
-        "annual": {
-            "label": "Annual (2 months free)",
-            "price": 49.99,
-            "interval": "year",
-            "lookup_key": "iebc_membership_annual",
-            "stripe_price_id": STRIPE_PRICE_IEBC_ANNUAL,
-        },
-    },
-    "disclaimer": (
-        "For educational purposes only. Not investment advice. IEBC is not a "
-        "registered investment adviser or broker-dealer. Do your own research "
-        "or consult a licensed professional."
-    ),
-}
 
 # ── Whop ─────────────────────────────────────────────────────────────────────
 WHOP_API_KEY          = os.getenv("WHOP_API_KEY", "")

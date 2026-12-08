@@ -1,9 +1,8 @@
 <!--
   File:         BUSINESS_PLAN.md
-  Last updated: 2026-12-03 04:15 UTC
-  Change:       Section 12 rewritten — IEBC Stock Education Membership: renamed "funds" to
-                "Model Portfolios", education-only guardrails, $4.99/mo + $49.99/yr pricing,
-                member targets, brokerage affiliate plan
+  Last updated: 2026-12-08 15:32 UTC
+  Change:       Section 12 — yearly membership is now $29.99 (was $49.99); targets recalculated;
+                membership runs on investing4yourfuture.com with 12 member-only benefits
 -->
 
 # Social Optimize — 5-Year Business Plan
@@ -406,26 +405,28 @@ Built to fit the "publisher's exclusion" from adviser registration (*Lowe v. SEC
 | Plan | Price | Stripe Fee (2.9% + $0.30) | Net per Charge | Effective per Month |
 |------|-------|---------------------------|----------------|---------------------|
 | Monthly | **$4.99/mo** | ~$0.44 (8.9%) | ~$4.55 | $4.55 |
-| Annual | **$49.99/yr** (2 months free) | ~$1.75 (3.5%) | ~$48.24 | ~$4.02 |
+| Annual | **$29.99/yr** (save 50%) | ~$1.17 (3.9%) | ~$28.82 | ~$2.40 |
 
 - **Push the annual plan** at checkout and in every video call to action: it cuts fees and locks in members up front, which reduces churn.
-- Sell through Stripe/Whop on the web. Avoid Apple/Google in-app purchases (15–30% cut).
-- Free tier: all YouTube videos stay public. The membership adds full portfolio breakdowns, a monthly review, a members-only community and the archive.
+- Sell through Stripe Checkout on investing4yourfuture.com (the membership lives there, not in Social Optimize). Avoid Apple/Google in-app purchases (15–30% cut).
+- Free tier: every YouTube video and Short, each portfolio's value and returns, the asset mix and top 3 holdings, and the episode list.
+- Members get 12 things free viewers don't: every holding; cost, gain/loss and income; the three reasons behind every trade; target, exit and conviction; complete trade history; winners and losers; cash and sector breakdown; returns vs the benchmark; monthly income report; managers' watchlists; the episode library with fact sheets; and CSV downloads.
+- The yearly plan is a deep discount (half the monthly price over a year). It brings in cash up front and reduces churn, but it lowers revenue per member, so watch the annual-plan share.
 
 ### 12.4 Member Targets
 
-Planning assumption: 70% monthly / 30% annual members → **~$4.74 gross / ~$4.39 net per member per month**.
+Planning assumption: 70% monthly / 30% annual members → **~$4.24 gross / ~$3.90 net per member per month**.
 
 Typical YouTube-to-paid conversion is 1–3% of engaged viewers, and finance memberships see meaningful monthly churn. Plan spending on the **expected** case; treat stretch as upside.
 
 | Milestone | Case | Members | Gross MRR | Gross ARR | Net ARR (after Stripe) |
 |-----------|------|---------|-----------|-----------|------------------------|
-| Month 6 | Low | 1,000 | $4.7K | $57K | $53K |
-| Month 6 | **Expected** | **3,000** | **$14.2K** | **$171K** | **$158K** |
-| Month 6 | Stretch (goal) | 10,000 | $47.4K | $569K | $527K |
-| Month 24 | Low | 10,000 | $47.4K | $569K | $527K |
-| Month 24 | **Expected** | **30,000** | **$142K** | **$1.71M** | **$1.58M** |
-| Month 24 | Stretch (goal) | 100,000 | $474K | $5.69M | $5.27M |
+| Month 6 | Low | 1,000 | $4.2K | $51K | $47K |
+| Month 6 | **Expected** | **3,000** | **$12.7K** | **$153K** | **$140K** |
+| Month 6 | Stretch (goal) | 10,000 | $42.4K | $509K | $468K |
+| Month 24 | Low | 10,000 | $42.4K | $509K | $468K |
+| Month 24 | **Expected** | **30,000** | **$127K** | **$1.53M** | **$1.40M** |
+| Month 24 | Stretch (goal) | 100,000 | $424K | $5.09M | $4.68M |
 
 **Rough audience needed:** at 1–3% conversion, 10,000 members needs roughly 330K–1M engaged viewers; 100,000 members needs several million.
 
@@ -454,7 +455,7 @@ The IEBC stock channel becomes Social Optimize's first flagship customer (dogfoo
 ### 12.7 Launch Checklist
 
 - [ ] Securities lawyer review (model, disclaimers, marketing)
-- [ ] Create Stripe/Whop products: $4.99/mo and $49.99/yr
+- [ ] Create Stripe prices on investing4yourfuture.com: $4.99/mo and $29.99/yr (run `scripts/create_membership_prices_*.py`, then set STRIPE_PRICE_MONTHLY / STRIPE_PRICE_ANNUAL)
 - [ ] Build membership landing page with disclaimer and annual-plan default
 - [ ] Set publishing cadence (e.g., 2 long videos/week + daily Shorts via Social Optimize)
 - [ ] Write the standard disclaimer and position-disclosure template
