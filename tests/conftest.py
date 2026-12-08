@@ -92,7 +92,6 @@ def db_conn(_init_test_db):
             "social_accounts", "jobs", "settings", "users",
         ]:
             conn.execute(f"DELETE FROM {table}")
-    conn.close()
     return db
 
 
@@ -109,6 +108,9 @@ def app(db_conn):
         "WTF_CSRF_ENABLED": False,
         "SERVER_NAME": None,
         "RATELIMIT_ENABLED": False,
+        # Production pins the session cookie to .socialoptimize.online; the test
+        # client runs on localhost and would never send it back, so no login sticks.
+        "SESSION_COOKIE_DOMAIN": None,
     })
     # Disable rate limiter for tests
     from extensions import limiter

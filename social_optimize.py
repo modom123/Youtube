@@ -785,6 +785,8 @@ def publish_to_platforms(
     privacy: str = "private",
     is_short: bool = False,
     cdn_url: str = "",
+    user_id: int | None = None,
+    thumbnail_path: str | None = None,
 ) -> dict:
     """Publish an already-generated video to the requested platforms. Returns per-platform results."""
     results = {}
@@ -794,6 +796,7 @@ def publish_to_platforms(
                 result = youtube_publisher.upload_video(
                     video_path=video_path, title=title, description=description,
                     tags=hashtags + keywords, privacy=privacy, is_short=is_short,
+                    user_id=user_id, thumbnail_path=thumbnail_path,
                 )
                 results["youtube"] = result
             elif platform == "tiktok":
